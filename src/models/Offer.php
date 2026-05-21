@@ -7,6 +7,8 @@ use simialbi\bexio\Module;
 /**
  * @property-read Contact $contact
  * @property-read Language $language
+ * @property-read User $user
+ * @property-read Project $project
  */
 class Offer extends Model
 {
@@ -45,6 +47,14 @@ class Offer extends Model
     /**
      * {@inheritDoc}
      */
+    public static function tableName(): string
+    {
+        return '/2.0/kb_offer';
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function rules(): array
     {
         return [
@@ -75,5 +85,28 @@ class Offer extends Model
     public function getLanguage(): ?Language
     {
         return Module::getInstance()->getLanguage($this->language_id);
+    }
+
+    /**
+     * Get associated user
+     *
+     * @return ?User
+     */
+    public function getUser(): ?User
+    {
+        return Module::getInstance()->getUser($this->user_id);
+    }
+
+    /**
+     * Get associated project
+     *
+     * @return ?Project
+     */
+    public function getProject(): ?Project
+    {
+        if ($this->project_id === null) {
+            return null;
+        }
+        return Module::getInstance()->getProject($this->project_id);
     }
 }

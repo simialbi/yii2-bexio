@@ -2,36 +2,176 @@
 
 namespace simialbi\bexio;
 
+use simialbi\bexio\models\BusinessActivity;
 use simialbi\bexio\models\Contact;
 use simialbi\bexio\models\Country;
 use simialbi\bexio\models\Invoice;
 use simialbi\bexio\models\Language;
+use simialbi\bexio\models\Model;
 use simialbi\bexio\models\Offer;
+use simialbi\bexio\models\Project;
 use simialbi\bexio\models\Salutation;
+use simialbi\bexio\models\Timesheet;
 use simialbi\bexio\models\Title;
+use simialbi\bexio\models\User;
 use yii\base\InvalidConfigException;
 use yii\di\Instance;
 use yii\helpers\Json;
+use yii\helpers\StringHelper;
 use yii\httpclient\Client;
 use yii\httpclient\Exception;
 
 class Module extends \yii\base\Module
 {
     /**
+     * @var string The bearer token
+     */
+    public string $accessToken;
+    public string $baseUrl = 'https://api.bexio.com';
+    public string $clientId;
+    public string $clientSecret;
+    /**
      * @var Client The http client configuration.
      */
     private Client $_connection;
 
     /**
-     * @var string The bearer token
+     * Generic GET request for a single model.
+     *
+     * @param string $modelClass The FQN of the model class.
+     * @param int|string $id The identifier of the model.
+     *
+     * @return ?Model The model object if found, or null.
      */
-    public string $accessToken;
+    public function getInternal(string $modelClass, int|string $id): ?Model
+    {
+        /** @var Model $modelClass */
+        try {
+            $request = $this->_connection->createRequest()
+                ->setUrl($modelClass::tableName() . '/' . $id)
+                ->setMethod('get');
+            $response = $request->send();
 
-    public string $baseUrl = 'https://api.bexio.com/2.0';
+            if ($response->isOk) {
+                return new $modelClass($response->getData());
+            }
+        } catch (Exception|InvalidConfigException) {
+        }
 
-    public string $clientId;
+        return null;
+    }
 
-    public string $clientSecret;
+    /**
+     * Generic SEARCH request for models.
+     *
+     * @param string $modelClass The FQN of the model class.
+     * @param array $criteria Search criteria.
+     *
+     * @return array An array of model objects.
+     */
+    public function searchInternal(string $modelClass, array $criteria): array
+    {
+        /** @var Model $modelClass */
+        try {
+            $request = $this->_connection->createRequest()
+                ->setUrl($modelClass::tableName() . '/search')
+                ->setMethod('post')
+                ->setContent(Json::encode($criteria));
+            $response = $request->send();
+
+            if ($response->isOk) {
+                return array_map(function (array $data) use ($modelClass) {
+                    return new $modelClass($data);
+                }, $response->getData());
+            }
+        } catch (Exception|InvalidConfigException) {
+        }
+
+        return [];
+    }
+
+    /**
+     * Generic CREATE request for a model.
+     *
+     * @param Model $model The model object to create.
+     *
+     * @return Model The created model object.
+     * @throws BexioException If the creation fails.
+     */
+    public function createInternal(Model $model): Model
+    {
+        $modelClass = get_class($model);
+        try {
+            $request = $this->_connection->createRequest()
+                ->setUrl($modelClass::tableName())
+                ->setMethod('post')
+                ->setContent(Json::encode($model->toArray()));
+            $response = $request->send();
+
+            if ($response->isOk) {
+                return new $modelClass($response->getData());
+            }
+        } catch (Exception|InvalidConfigException $e) {
+            throw new BexioException("Failed to create " . StringHelper::basename($modelClass) . ": {$e->getMessage()}");
+        }
+
+        throw new BexioException("Failed to create " . StringHelper::basename($modelClass) . ": " . ($response->getData()['message'] ?? 'Unknown error'));
+    }
+
+    /**
+     * Generic UPDATE request for a model.
+     *
+     * @param Model $model The model object to update.
+     *
+     * @return Model The updated model object.
+     * @throws BexioException If the update fails.
+     */
+    public function updateInternal(Model $model): Model
+    {
+        $modelClass = get_class($model);
+        try {
+            $request = $this->_connection->createRequest()
+                ->setUrl($modelClass::tableName() . '/' . $model->id)
+                ->setMethod('post')
+                ->setContent(Json::encode($model->toArray()));
+            $response = $request->send();
+
+            if ($response->isOk) {
+                return new $modelClass($response->getData());
+            }
+        } catch (Exception|InvalidConfigException $e) {
+            throw new BexioException("Failed to update " . StringHelper::basename($modelClass) . ": {$e->getMessage()}");
+        }
+
+        throw new BexioException("Failed to update " . StringHelper::basename($modelClass) . ": " . ($response->getData()['message'] ?? 'Unknown error'));
+    }
+
+    /**
+     * Generic DELETE request for a model.
+     *
+     * @param Model $model The model object to delete.
+     *
+     * @return bool True if successful.
+     * @throws BexioException If the deletion fails.
+     */
+    public function deleteInternal(Model $model): bool
+    {
+        $modelClass = get_class($model);
+        try {
+            $request = $this->_connection->createRequest()
+                ->setUrl($modelClass::tableName() . '/' . $model->id)
+                ->setMethod('delete');
+            $response = $request->send();
+
+            if ($response->isOk) {
+                return true;
+            }
+        } catch (Exception|InvalidConfigException $e) {
+            throw new BexioException("Failed to delete " . StringHelper::basename($modelClass) . ": {$e->getMessage()}");
+        }
+
+        throw new BexioException("Failed to delete " . StringHelper::basename($modelClass) . ": " . ($response->getData()['message'] ?? 'Unknown error'));
+    }
 
     /**
      * {@inheritDoc}
@@ -72,6 +212,305 @@ class Module extends \yii\base\Module
     }
 
     /**
+     * Retrieves all active users.
+     *
+     * @return User[] An array of User objects.
+     */
+    public function getUsers(): array
+    {
+        return $this->searchInternal(User::class, []);
+    }
+
+    /**
+     * Retrieves the user corresponding to the given ID.
+     *
+     * @param int $id The identifier of the user to retrieve.
+     *
+     * @return ?User The user object if found, or null if unavailable.
+     */
+    public function getUser(int $id): ?User
+    {
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->getInternal(User::class, $id);
+    }
+
+    /**
+     * Retrieves the currently authenticated user.
+     *
+     * @return ?User The user object if found, or null if unavailable.
+     */
+    public function getMe(): ?User
+    {
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->getInternal(User::class, 'me');
+    }
+
+    /**
+     * Searches for business activities based on the provided criteria.
+     *
+     * @param int|null $id The ID of the business activity.
+     * @param string|null $name The name of the business activity.
+     *
+     * @return BusinessActivity[] An array of BusinessActivity objects that match the search criteria.
+     */
+    public function searchBusinessActivity(
+        ?int    $id = null,
+        ?string $name = null
+    ): array
+    {
+        $b = new BusinessActivity();
+        $criteria = [];
+        foreach ($b->attributes() as $key) {
+            if (isset($$key) && $$key !== null) {
+                $criteria[] = [
+                    'field' => $key,
+                    'value' => $$key,
+                    'criteria' => ($key === 'id') ? '=' : 'like'
+                ];
+            }
+        }
+
+        return $this->searchInternal(BusinessActivity::class, $criteria);
+    }
+
+    /**
+     * Retrieves the business activity corresponding to the given ID.
+     *
+     * @param int $id The identifier of the business activity to retrieve.
+     *
+     * @return ?BusinessActivity The business activity object if found, or null if unavailable.
+     */
+    public function getBusinessActivity(int $id): ?BusinessActivity
+    {
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->getInternal(BusinessActivity::class, $id);
+    }
+
+    /**
+     * Creates a new business activity using the provided data.
+     *
+     * @param BusinessActivity $activity The business activity object containing the details to be created.
+     *
+     * @return BusinessActivity The created business activity object if successful.
+     *
+     * @throws BexioException If the creation fails.
+     */
+    public function createBusinessActivity(BusinessActivity $activity): BusinessActivity
+    {
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->createInternal($activity);
+    }
+
+    /**
+     * Updates the specified business activity with the given details.
+     *
+     * @param BusinessActivity $activity The business activity object containing updated information.
+     *
+     * @return BusinessActivity The updated business activity object if the operation is successful.
+     *
+     * @throws BexioException If the update request fails.
+     */
+    public function updateBusinessActivity(BusinessActivity $activity): BusinessActivity
+    {
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->updateInternal($activity);
+    }
+
+    /**
+     * Deletes the specified business activity from the system.
+     *
+     * @param BusinessActivity $activity The business activity object to delete.
+     *
+     * @return bool True if the business activity was successfully deleted.
+     *
+     * @throws BexioException If the deletion fails.
+     */
+    public function deleteBusinessActivity(BusinessActivity $activity): bool
+    {
+        return $this->deleteInternal($activity);
+    }
+
+    /**
+     * Searches for timesheets based on the provided criteria.
+     *
+     * @param int|null $id The ID of the timesheet.
+     * @param int|null $client_service_id The ID of the client service.
+     * @param int|null $contact_id The ID of the contact.
+     * @param int|null $user_id The ID of the user.
+     * @param int|null $pr_project_id The ID of the project.
+     * @param int|null $status_id The ID of the status.
+     *
+     * @return Timesheet[] An array of Timesheet objects that match the search criteria.
+     */
+    public function searchTimesheet(
+        ?int $id = null,
+        ?int $client_service_id = null,
+        ?int $contact_id = null,
+        ?int $user_id = null,
+        ?int $pr_project_id = null,
+        ?int $status_id = null
+    ): array
+    {
+        $t = new Timesheet();
+        $criteria = [];
+        foreach ($t->attributes() as $key) {
+            if (isset($$key) && $$key !== null) {
+                $criteria[] = [
+                    'field' => $key,
+                    'value' => $$key,
+                    'criteria' => '='
+                ];
+            }
+        }
+
+        return $this->searchInternal(Timesheet::class, $criteria);
+    }
+
+    /**
+     * Retrieves the timesheet corresponding to the given ID.
+     *
+     * @param int $id The identifier of the timesheet to retrieve.
+     *
+     * @return ?Timesheet The timesheet object if found, or null if unavailable.
+     */
+    public function getTimesheet(int $id): ?Timesheet
+    {
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->getInternal(Timesheet::class, $id);
+    }
+
+    /**
+     * Creates a new timesheet using the provided data.
+     *
+     * @param Timesheet $timesheet The timesheet object containing the details to be created.
+     *
+     * @return Timesheet The created timesheet object if successful.
+     *
+     * @throws BexioException If the creation fails.
+     */
+    public function createTimesheet(Timesheet $timesheet): Timesheet
+    {
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->createInternal($timesheet);
+    }
+
+    /**
+     * Updates the specified timesheet with the given details.
+     *
+     * @param Timesheet $timesheet The timesheet object containing updated information.
+     *
+     * @return Timesheet The updated timesheet object if the operation is successful.
+     *
+     * @throws BexioException If the update request fails.
+     */
+    public function updateTimesheet(Timesheet $timesheet): Timesheet
+    {
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->updateInternal($timesheet);
+    }
+
+    /**
+     * Deletes the specified timesheet from the system.
+     *
+     * @param Timesheet $timesheet The timesheet object to delete.
+     *
+     * @return bool True if the timesheet was successfully deleted.
+     *
+     * @throws BexioException If the deletion fails.
+     */
+    public function deleteTimesheet(Timesheet $timesheet): bool
+    {
+        return $this->deleteInternal($timesheet);
+    }
+
+    /**
+     * Searches for projects based on the provided criteria.
+     *
+     * @param string|null $name The name of the project.
+     * @param int|null $contact_id The ID of the contact.
+     * @param int|null $pr_state_id The ID of the project state.
+     *
+     * @return Project[] An array of Project objects that match the search criteria.
+     */
+    public function searchProject(
+        ?string $name = null,
+        ?int    $contact_id = null,
+        ?int    $pr_state_id = null
+    ): array
+    {
+        $p = new Project();
+        $criteria = [];
+        foreach ($p->attributes() as $key) {
+            if (isset($$key) && $$key !== null) {
+                $criteria[] = [
+                    'field' => $key,
+                    'value' => $$key,
+                    'criteria' => ($key === 'name') ? 'like' : '='
+                ];
+            }
+        }
+
+        return $this->searchInternal(Project::class, $criteria);
+    }
+
+    /**
+     * Retrieves the project corresponding to the given ID.
+     *
+     * @param int $id The identifier of the project to retrieve.
+     *
+     * @return ?Project The project object if found, or null if unavailable.
+     */
+    public function getProject(int $id): ?Project
+    {
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->getInternal(Project::class, $id);
+    }
+
+    /**
+     * Creates a new project using the provided data.
+     *
+     * @param Project $project The project object containing the details to be created.
+     *
+     * @return Project The created project object if successful.
+     *
+     * @throws BexioException If the creation fails.
+     */
+    public function createProject(Project $project): Project
+    {
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->createInternal($project);
+    }
+
+    /**
+     * Updates the specified project with the given details.
+     *
+     * @param Project $project The project object containing updated information.
+     *
+     * @return Project The updated project object if the operation is successful.
+     *
+     * @throws BexioException If the update request fails.
+     */
+    public function updateProject(Project $project): Project
+    {
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->updateInternal($project);
+    }
+
+    /**
+     * Deletes the specified project from the system.
+     *
+     * @param Project $project The project object to delete.
+     *
+     * @return bool True if the project was successfully deleted.
+     *
+     * @throws BexioException If the deletion fails.
+     */
+    public function deleteProject(Project $project): bool
+    {
+        return $this->deleteInternal($project);
+    }
+
+    /**
      * Searches for invoices based on the provided criteria.
      *
      * @param int|null $id The ID of the invoice.
@@ -86,13 +525,13 @@ class Module extends \yii\base\Module
      * @return Invoice[] An array of Invoice objects that match the search criteria.
      */
     public function searchInvoice(
-        ?int $id = null,
+        ?int    $id = null,
         ?string $nr = null,
-        ?int $contact_id = null,
-        ?int $user_id = null,
-        ?int $project_id = null,
+        ?int    $contact_id = null,
+        ?int    $user_id = null,
+        ?int    $project_id = null,
         ?string $title = null,
-        ?int $api_reference = null,
+        ?int    $api_reference = null,
         ?string $updated_at = null
     ): array
     {
@@ -108,21 +547,7 @@ class Module extends \yii\base\Module
             }
         }
 
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/kb_invoice/search')
-                ->setMethod('post')
-                ->setContent(Json::encode($criteria));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return array_map(function (array $data) {
-                    return new Invoice($data);
-                }, $response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return [];
+        return $this->searchInternal(Invoice::class, $criteria);
     }
 
     /**
@@ -134,18 +559,8 @@ class Module extends \yii\base\Module
      */
     public function getInvoice(int $id): ?Invoice
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/kb_invoice/$id")
-                ->setMethod('get');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Invoice($response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return null;
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->getInternal(Invoice::class, $id);
     }
 
     /**
@@ -159,21 +574,8 @@ class Module extends \yii\base\Module
      */
     public function createInvoice(Invoice $invoice): Invoice
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/kb_invoice')
-                ->setMethod('post')
-                ->setContent(Json::encode($invoice->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Invoice($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to create invoice: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to create invoice: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->createInternal($invoice);
     }
 
     /**
@@ -187,21 +589,8 @@ class Module extends \yii\base\Module
      */
     public function updateInvoice(Invoice $invoice): Invoice
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/kb_invoice/{$invoice->id}")
-                ->setMethod('post')
-                ->setContent(Json::encode($invoice->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Invoice($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to update invoice: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to update invoice: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->updateInternal($invoice);
     }
 
     /**
@@ -215,20 +604,7 @@ class Module extends \yii\base\Module
      */
     public function deleteInvoice(Invoice $invoice): bool
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/kb_invoice/{$invoice->id}")
-                ->setMethod('delete');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return true;
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to delete invoice: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to delete invoice: {$response->getData()['message']}");
+        return $this->deleteInternal($invoice);
     }
 
     /**
@@ -253,14 +629,14 @@ class Module extends \yii\base\Module
      * @return Offer[] An array of Offer objects that match the search criteria.
      */
     public function searchOffer(
-        ?int $id = null,
-        ?int $kb_item_status_id = null,
+        ?int    $id = null,
+        ?int    $kb_item_status_id = null,
         ?string $document_nr = null,
         ?string $title = null,
-        ?int $contact_id = null,
-        ?int $contact_sub_id = null,
-        ?int $user_id = null,
-        ?int $currency_id = null,
+        ?int    $contact_id = null,
+        ?int    $contact_sub_id = null,
+        ?int    $user_id = null,
+        ?int    $currency_id = null,
         ?string $total_gross = null,
         ?string $total_net = null,
         ?string $total = null,
@@ -282,21 +658,7 @@ class Module extends \yii\base\Module
             }
         }
 
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/kb_offer/search')
-                ->setMethod('post')
-                ->setContent(Json::encode($criteria));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return array_map(function (array $data) {
-                    return new Offer($data);
-                }, $response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return [];
+        return $this->searchInternal(Offer::class, $criteria);
     }
 
     /**
@@ -308,18 +670,8 @@ class Module extends \yii\base\Module
      */
     public function getOffer(int $id): ?Offer
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/kb_offer/$id")
-                ->setMethod('get');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Offer($response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return null;
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->getInternal(Offer::class, $id);
     }
 
     /**
@@ -333,21 +685,8 @@ class Module extends \yii\base\Module
      */
     public function createOffer(Offer $offer): Offer
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/kb_offer')
-                ->setMethod('post')
-                ->setContent(Json::encode($offer->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Offer($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to create offer: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to create offer: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->createInternal($offer);
     }
 
     /**
@@ -361,21 +700,8 @@ class Module extends \yii\base\Module
      */
     public function updateOffer(Offer $offer): Offer
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/kb_offer/{$offer->id}")
-                ->setMethod('post')
-                ->setContent(Json::encode($offer->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Offer($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to update offer: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to update offer: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->updateInternal($offer);
     }
 
     /**
@@ -389,20 +715,7 @@ class Module extends \yii\base\Module
      */
     public function deleteOffer(Offer $offer): bool
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/kb_offer/{$offer->id}")
-                ->setMethod('delete');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return true;
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to delete offer: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to delete offer: {$response->getData()['message']}");
+        return $this->deleteInternal($offer);
     }
 
     /**
@@ -429,7 +742,7 @@ class Module extends \yii\base\Module
      * @return array An array of Contact objects that match the search criteria.
      */
     public function searchContact(
-        ?int $id = null,
+        ?int    $id = null,
         ?string $name_1 = null,
         ?string $name_2 = null,
         ?string $nr = null,
@@ -438,11 +751,11 @@ class Module extends \yii\base\Module
         ?string $mail_second = null,
         ?string $postcode = null,
         ?string $city = null,
-        ?int $country_id = null,
+        ?int    $country_id = null,
         ?string $contact_group_ids = null,
         ?string $contact_type_id = null,
         ?string $updated_at = null,
-        ?int $user_id = null,
+        ?int    $user_id = null,
         ?string $phone_fixed = null,
         ?string $phone_mobile = null,
         ?string $fax = null
@@ -451,7 +764,7 @@ class Module extends \yii\base\Module
         $c = new Contact();
         $criteria = [];
         foreach ($c->attributes() as $key) {
-            if ($$key !== null) {
+            if (isset($$key) && $$key !== null) {
                 $criteria[] = [
                     'field' => $key,
                     'value' => $$key,
@@ -460,21 +773,7 @@ class Module extends \yii\base\Module
             }
         }
 
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/contact/search')
-                ->setMethod('post')
-                ->setContent(Json::encode($criteria));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return array_map(function (array $data) {
-                    return new Contact($data);
-                }, $response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return [];
+        return $this->searchInternal(Contact::class, $criteria);
     }
 
     /**
@@ -486,18 +785,8 @@ class Module extends \yii\base\Module
      */
     public function getContact(int $id): ?Contact
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/contact/$id")
-                ->setMethod('get');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Contact($response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return null;
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->getInternal(Contact::class, $id);
     }
 
     /**
@@ -511,21 +800,8 @@ class Module extends \yii\base\Module
      */
     public function createContact(Contact $contact): Contact
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/contact')
-                ->setMethod('post')
-                ->setContent(Json::encode($contact->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Contact($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to create contact: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to create contact: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->createInternal($contact);
     }
 
     /**
@@ -539,21 +815,8 @@ class Module extends \yii\base\Module
      */
     public function updateContact(Contact $contact): Contact
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/contact/{$contact->id}")
-                ->setMethod('post')
-                ->setContent(Json::encode($contact->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Contact($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to update contact: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to update contact: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->updateInternal($contact);
     }
 
     /**
@@ -567,20 +830,7 @@ class Module extends \yii\base\Module
      */
     public function deleteContact(Contact $contact): bool
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/contact/{$contact->id}")
-                ->setMethod('delete');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return true;
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to delete contact: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to delete contact: {$response->getData()['message']}");
+        return $this->deleteInternal($contact);
     }
 
     /**
@@ -596,7 +846,7 @@ class Module extends \yii\base\Module
         $s = new Salutation();
         $criteria = [];
         foreach ($s->attributes() as $key) {
-            if ($$key !== null) {
+            if (isset($$key) && $$key !== null) {
                 $criteria[] = [
                     'field' => $key,
                     'value' => $$key,
@@ -605,21 +855,7 @@ class Module extends \yii\base\Module
             }
         }
 
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/salutation/search')
-                ->setMethod('post')
-                ->setContent(Json::encode($criteria));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return array_map(function (array $data) {
-                    return new Salutation($data);
-                }, $response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return [];
+        return $this->searchInternal(Salutation::class, $criteria);
     }
 
     /**
@@ -631,18 +867,8 @@ class Module extends \yii\base\Module
      */
     public function getSalutation(int $id): ?Salutation
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/salutation/$id")
-                ->setMethod('get');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Salutation($response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return null;
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->getInternal(Salutation::class, $id);
     }
 
     /**
@@ -656,21 +882,8 @@ class Module extends \yii\base\Module
      */
     public function createSalutation(Salutation $salutation): Salutation
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/salutation')
-                ->setMethod('post')
-                ->setContent(Json::encode($salutation->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Salutation($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to create salutation: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to create salutation: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->createInternal($salutation);
     }
 
     /**
@@ -684,21 +897,8 @@ class Module extends \yii\base\Module
      */
     public function updateSalutation(Salutation $salutation): Salutation
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/salutation/{$salutation->id}")
-                ->setMethod('post')
-                ->setContent(Json::encode($salutation->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Salutation($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to update salutation: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to update salutation: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->updateInternal($salutation);
     }
 
     /**
@@ -712,20 +912,7 @@ class Module extends \yii\base\Module
      */
     public function deleteSalutation(Salutation $salutation): bool
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/salutation/{$salutation->id}")
-                ->setMethod('delete');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return true;
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to delete salutation: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to delete salutation: {$response->getData()['message']}");
+        return $this->deleteInternal($salutation);
     }
 
     /**
@@ -741,7 +928,7 @@ class Module extends \yii\base\Module
         $t = new Title();
         $criteria = [];
         foreach ($t->attributes() as $key) {
-            if ($$key !== null) {
+            if (isset($$key) && $$key !== null) {
                 $criteria[] = [
                     'field' => $key,
                     'value' => $$key,
@@ -750,21 +937,7 @@ class Module extends \yii\base\Module
             }
         }
 
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/title/search')
-                ->setMethod('post')
-                ->setContent(Json::encode($criteria));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return array_map(function (array $data) {
-                    return new Title($data);
-                }, $response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return [];
+        return $this->searchInternal(Title::class, $criteria);
     }
 
     /**
@@ -776,18 +949,8 @@ class Module extends \yii\base\Module
      */
     public function getTitle(int $id): ?Title
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/title/$id")
-                ->setMethod('get');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Title($response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return null;
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->getInternal(Title::class, $id);
     }
 
     /**
@@ -801,21 +964,8 @@ class Module extends \yii\base\Module
      */
     public function createTitle(Title $title): Title
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/title')
-                ->setMethod('post')
-                ->setContent(Json::encode($title->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Title($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to create title: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to create title: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->createInternal($title);
     }
 
     /**
@@ -829,21 +979,8 @@ class Module extends \yii\base\Module
      */
     public function updateTitle(Title $title): Title
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/title/{$title->id}")
-                ->setMethod('post')
-                ->setContent(Json::encode($title->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Title($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to update title: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to update title: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->updateInternal($title);
     }
 
     /**
@@ -857,20 +994,7 @@ class Module extends \yii\base\Module
      */
     public function deleteTitle(Title $title): bool
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/title/{$title->id}")
-                ->setMethod('delete');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return true;
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to delete title: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to delete title: {$response->getData()['message']}");
+        return $this->deleteInternal($title);
     }
 
     /**
@@ -891,7 +1015,7 @@ class Module extends \yii\base\Module
         $c = new Country();
         $criteria = [];
         foreach ($c->attributes() as $key) {
-            if ($$key !== null) {
+            if (isset($$key) && $$key !== null) {
                 $criteria[] = [
                     'field' => $key,
                     'value' => $$key,
@@ -900,21 +1024,7 @@ class Module extends \yii\base\Module
             }
         }
 
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/country/search')
-                ->setMethod('post')
-                ->setContent(Json::encode($criteria));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return array_map(function (array $data) {
-                    return new Country($data);
-                }, $response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return [];
+        return $this->searchInternal(Country::class, $criteria);
     }
 
     /**
@@ -926,18 +1036,8 @@ class Module extends \yii\base\Module
      */
     public function getCountry(int $id): ?Country
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/country/$id")
-                ->setMethod('get');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Country($response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return null;
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->getInternal(Country::class, $id);
     }
 
     /**
@@ -951,21 +1051,8 @@ class Module extends \yii\base\Module
      */
     public function createCountry(Country $country): Country
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/country')
-                ->setMethod('post')
-                ->setContent(Json::encode($country->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Country($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to create country: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to create country: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->createInternal($country);
     }
 
     /**
@@ -979,21 +1066,8 @@ class Module extends \yii\base\Module
      */
     public function updateCountry(Country $country): Country
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/country/{$country->id}")
-                ->setMethod('post')
-                ->setContent(Json::encode($country->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Country($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to update country: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to update country: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->updateInternal($country);
     }
 
     /**
@@ -1007,20 +1081,7 @@ class Module extends \yii\base\Module
      */
     public function deleteCountry(Country $country): bool
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/country/{$country->id}")
-                ->setMethod('delete');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return true;
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to delete country: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to delete country: {$response->getData()['message']}");
+        return $this->deleteInternal($country);
     }
 
     /**
@@ -1036,7 +1097,7 @@ class Module extends \yii\base\Module
         $l = new Language();
         $criteria = [];
         foreach ($l->attributes() as $key) {
-            if ($$key !== null) {
+            if (isset($$key) && $$key !== null) {
                 $criteria[] = [
                     'field' => $key,
                     'value' => $$key,
@@ -1045,21 +1106,7 @@ class Module extends \yii\base\Module
             }
         }
 
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/language/search')
-                ->setMethod('post')
-                ->setContent(Json::encode($criteria));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return array_map(function (array $data) {
-                    return new Language($data);
-                }, $response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return [];
+        return $this->searchInternal(Language::class, $criteria);
     }
 
     /**
@@ -1071,18 +1118,8 @@ class Module extends \yii\base\Module
      */
     public function getLanguage(int $id): ?Language
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/language/$id")
-                ->setMethod('get');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Language($response->getData());
-            }
-        } catch (Exception|InvalidConfigException) {}
-
-        return null;
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->getInternal(Language::class, $id);
     }
 
     /**
@@ -1096,21 +1133,8 @@ class Module extends \yii\base\Module
      */
     public function createLanguage(Language $language): Language
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl('/language')
-                ->setMethod('post')
-                ->setContent(Json::encode($language->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Language($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to create language: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to create language: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->createInternal($language);
     }
 
     /**
@@ -1124,21 +1148,8 @@ class Module extends \yii\base\Module
      */
     public function updateLanguage(Language $language): Language
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/language/{$language->id}")
-                ->setMethod('post')
-                ->setContent(Json::encode($language->toArray()));
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return new Language($response->getData());
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to update language: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to update language: {$response->getData()['message']}");
+        /** @noinspection PhpIncompatibleReturnTypeInspection */
+        return $this->updateInternal($language);
     }
 
     /**
@@ -1152,19 +1163,6 @@ class Module extends \yii\base\Module
      */
     public function deleteLanguage(Language $language): bool
     {
-        try {
-            $request = $this->_connection->createRequest()
-                ->setUrl("/language/{$language->id}")
-                ->setMethod('delete');
-            $response = $request->send();
-
-            if ($response->isOk) {
-                return true;
-            }
-        } catch (Exception|InvalidConfigException $e) {
-            throw new BexioException("Failed to delete language: {$e->getMessage()}");
-        }
-
-        throw new BexioException("Failed to delete language: {$response->getData()['message']}");
+        return $this->deleteInternal($language);
     }
 }

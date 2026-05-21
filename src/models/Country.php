@@ -14,6 +14,14 @@ class Country extends Model
     /**
      * {@inheritDoc}
      */
+    public static function tableName(): string
+    {
+        return '/2.0/country';
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function rules(): array
     {
         return [

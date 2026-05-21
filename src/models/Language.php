@@ -14,6 +14,14 @@ class Language extends Model
     public string $date_format;
     public string $iso_639_1;
 
+    /**
+     * {@inheritDoc}
+     */
+    public static function tableName(): string
+    {
+        return '/2.0/language';
+    }
+
     public function rules(): array
     {
         return [

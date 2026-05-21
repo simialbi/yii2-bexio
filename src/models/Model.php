@@ -6,9 +6,8 @@ use simialbi\bexio\BexioException;
 use simialbi\bexio\Module;
 use Yii;
 use yii\base\ModelEvent;
-use yii\helpers\StringHelper;
 
-class Model extends \yii\base\Model
+abstract class Model extends \yii\base\Model
 {
     /**
      * @event ModelEvent an event that is triggered before deleting a record.
@@ -21,10 +20,17 @@ class Model extends \yii\base\Model
     public const EVENT_AFTER_DELETE = 'afterDelete';
 
     /**
+     * Declares the name of the endpoint name associated with this Model class.
+     * This method must be implemented by child classes.
+     * @return string The endpoint name.
+     */
+    abstract public static function tableName(): string;
+
+    /**
      * Saves the current record.
      *
-     * This method will call [[create()]] when [[id]] is empty, or [[update()]]
-     * when [[id]] is set.
+     * This method will call [[Module::createInternal()]] when [[id]] is empty,
+     * or [[Module::updateInternal()]] when [[id]] is set.
      *
      * For example, to save a contact record:
      *
@@ -42,12 +48,11 @@ class Model extends \yii\base\Model
         if (!$this->validate()) {
             return false;
         }
-        $method = (!empty($this->id))
-            ? 'update' . StringHelper::basename(static::class)
-            : 'create' . StringHelper::basename(static::class);
         $module = Module::getInstance();
         try {
-            $model = $module->$method($this);
+            $model = (!empty($this->id))
+                ? $module->updateInternal($this)
+                : $module->createInternal($this);
         } catch (BexioException $e) {
             Yii::error($e->getMessage());
             return false;
@@ -63,24 +68,23 @@ class Model extends \yii\base\Model
      *
      * 1. call [[beforeDelete()]]. If the method returns `false`, it will skip the
      * rest of the steps;
-     * 2. delete the record ;
+     * 2. delete the record via [[Module::deleteInternal()]];
      * 3. call [[afterDelete()]].
      *
      * In the above step 1 and 3, events named [[EVENT_BEFORE_DELETE]] and [[EVENT_AFTER_DELETE]]
      * will be raised by the corresponding methods.
      *
-     * @return bool `true` if the model was succesfully deleted, or `false` if the deletion is unsuccessful for some reason.
+     * @return bool `true` if the model was succesfully deleted, or `false` if the deletion is unsuccessful for some
+     *     reason.
      */
     public function delete(): bool
     {
         if (!$this->beforeDelete()) {
             return false;
         }
-        $reflection = new \ReflectionClass(static::class);
-        $method = 'delete' . $reflection->getShortName();
         $module = Module::getInstance();
         try {
-            $module->$method($this);
+            $module->deleteInternal($this);
         } catch (BexioException $e) {
             Yii::error($e->getMessage());
             return false;

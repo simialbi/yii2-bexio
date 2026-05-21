@@ -13,14 +13,17 @@ use Yii;
  * @property-read Title $title
  * @property-read Country $country
  * @property-read Language $language
+ * @property-read User $user
+ * @property-read User $owner
  * @property-read Invoice[] $invoices
  * @property-read Offer[] $offers
+ * @property-read Project[] $projects
+ * @property-read Timesheet[] $timesheets
  */
 class Contact extends Model
 {
     const CONTACT_TYPE_COMPANY = 1;
     const CONTACT_TYPE_PERSON = 2;
-
     public ?int $id;
     public ?string $nr;
     public int $contact_type_id = self::CONTACT_TYPE_COMPANY;
@@ -53,6 +56,15 @@ class Contact extends Model
     public ?int $user_id;
     public ?int $owner_id;
     public ?string $updated_at;
+    public ?string $profile_image;
+
+    /**
+     * {@inheritDoc}
+     */
+    public static function tableName(): string
+    {
+        return '/2.0/contact';
+    }
 
     /**
      * {@inheritDoc}
@@ -62,7 +74,7 @@ class Contact extends Model
         return [
             [['id', 'user_id', 'owner_id'], 'integer'],
             ['contact_type_id', 'in', 'range' => [self::CONTACT_TYPE_COMPANY, self::CONTACT_TYPE_PERSON]],
-            [['name_1', 'name_2', 'mail', 'salutation_form', 'address', 'street_name', 'house_number', 'address_addition', 'city', 'skype_name', 'remarks'], 'string'],
+            [['name_1', 'name_2', 'mail', 'salutation_form', 'address', 'street_name', 'house_number', 'address_addition', 'city', 'skype_name', 'remarks', 'profile_image'], 'string'],
             [['phone_fixed', 'phone_fixed_second', 'phone_mobile', 'fax'], 'filter', 'filter' => function (?string $value): ?string {
                 if (empty($value)) {
                     return null;
@@ -147,6 +159,34 @@ class Contact extends Model
     }
 
     /**
+     * Get associated user
+     *
+     * @return ?User
+     */
+    public function getUser(): ?User
+    {
+        if ($this->user_id === null) {
+            return null;
+        }
+
+        return Module::getInstance()->getUser($this->user_id);
+    }
+
+    /**
+     * Get associated owner
+     *
+     * @return ?User
+     */
+    public function getOwner(): ?User
+    {
+        if ($this->owner_id === null) {
+            return null;
+        }
+
+        return Module::getInstance()->getUser($this->owner_id);
+    }
+
+    /**
      * Get associated invoices
      *
      * @return Invoice[]
@@ -164,5 +204,25 @@ class Contact extends Model
     public function getOffers(): array
     {
         return Module::getInstance()->searchOffer(contact_id: $this->id);
+    }
+
+    /**
+     * Get associated projects
+     *
+     * @return Project[]
+     */
+    public function getProjects(): array
+    {
+        return Module::getInstance()->searchProject(null, $this->id);
+    }
+
+    /**
+     * Get associated timesheets
+     *
+     * @return Timesheet[]
+     */
+    public function getTimesheets(): array
+    {
+        return Module::getInstance()->searchTimesheet(null, null, $this->id);
     }
 }
