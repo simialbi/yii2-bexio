@@ -7,18 +7,9 @@ use simialbi\bexio\Module;
 /**
  * @property-read User $user
  * @property-read Contact $contact
- * @property-read BusinessActivity $clientService
  */
 class Timesheet extends Model
 {
-    /**
-     * {@inheritDoc}
-     */
-    public static function tableName(): string
-    {
-        return '/2.0/timesheet';
-    }
-
     public ?int $id;
     public int $user_id;
     public ?int $status_id;
@@ -39,6 +30,15 @@ class Timesheet extends Model
     public ?string $duration;
     public ?bool $running;
     public ?array $tracking;
+    private Contact $_contact;
+
+    /**
+     * {@inheritDoc}
+     */
+    public static function tableName(): string
+    {
+        return '/2.0/timesheet';
+    }
 
     /**
      * {@inheritDoc}
@@ -73,19 +73,15 @@ class Timesheet extends Model
      */
     public function getContact(): ?Contact
     {
+        if (isset($this->_contact)) {
+            return $this->_contact;
+        }
         if ($this->contact_id === null) {
             return null;
         }
-        return Module::getInstance()->getContact($this->contact_id);
-    }
+        // TODO: Handle archived contacts
+        $this->_contact = Module::getInstance()->getContact($this->contact_id);
 
-    /**
-     * Get associated client service (business activity)
-     *
-     * @return ?BusinessActivity
-     */
-    public function getClientService(): ?BusinessActivity
-    {
-        return Module::getInstance()->getBusinessActivity($this->client_service_id);
+        return $this->_contact;
     }
 }

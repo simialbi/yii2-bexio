@@ -39,21 +39,29 @@ class Module extends \yii\base\Module
      * Generic GET request for a single model.
      *
      * @param string $modelClass The FQN of the model class.
-     * @param int|string $id The identifier of the model.
+     * @param int|string|null $id The identifier of the model.
      *
-     * @return ?Model The model object if found, or null.
+     * @return Model|array|null The model(s) object if found, or null.
      */
-    public function getInternal(string $modelClass, int|string $id): ?Model
+    public function getInternal(string $modelClass, int|string|null $id = null): Model|array|null
     {
         /** @var Model $modelClass */
         try {
             $request = $this->_connection->createRequest()
-                ->setUrl($modelClass::tableName() . '/' . $id)
+                ->setUrl($modelClass::tableName() . ($id ? "/$id" : ''))
                 ->setMethod('get');
             $response = $request->send();
 
             if ($response->isOk) {
-                return new $modelClass($response->getData());
+                if ($id) {
+                    return new $modelClass($response->getData());
+                } else {
+                    $models = [];
+                    foreach ($response->getData() as $data) {
+                        $models[] = new $modelClass($data);
+                    }
+                    return $models;
+                }
             }
         } catch (Exception|InvalidConfigException) {
         }
@@ -84,7 +92,9 @@ class Module extends \yii\base\Module
                     return new $modelClass($data);
                 }, $response->getData());
             }
-        } catch (Exception|InvalidConfigException) {
+        } catch (Exception|InvalidConfigException $e) {
+            var_dump($e->getMessage());
+            exit;
         }
 
         return [];
@@ -105,7 +115,9 @@ class Module extends \yii\base\Module
             $request = $this->_connection->createRequest()
                 ->setUrl($modelClass::tableName())
                 ->setMethod('post')
-                ->setContent(Json::encode($model->toArray()));
+                ->setContent(Json::encode(array_filter($model->toArray(), function (mixed $value) {
+                    return $value !== null;
+                })));
             $response = $request->send();
 
             if ($response->isOk) {
@@ -133,7 +145,9 @@ class Module extends \yii\base\Module
             $request = $this->_connection->createRequest()
                 ->setUrl($modelClass::tableName() . '/' . $model->id)
                 ->setMethod('post')
-                ->setContent(Json::encode($model->toArray()));
+                ->setContent(Json::encode(array_filter($model->toArray(), function (mixed $value) {
+                    return $value !== null;
+                })));
             $response = $request->send();
 
             if ($response->isOk) {
@@ -274,16 +288,13 @@ class Module extends \yii\base\Module
     }
 
     /**
-     * Retrieves the business activity corresponding to the given ID.
+     * Retrieves a list of business activities.
      *
-     * @param int $id The identifier of the business activity to retrieve.
-     *
-     * @return ?BusinessActivity The business activity object if found, or null if unavailable.
+     * @return array The business activities.
      */
-    public function getBusinessActivity(int $id): ?BusinessActivity
+    public function getBusinessActivities(): array
     {
-        /** @noinspection PhpIncompatibleReturnTypeInspection */
-        return $this->getInternal(BusinessActivity::class, $id);
+        return $this->getInternal(BusinessActivity::class);
     }
 
     /**
@@ -299,35 +310,6 @@ class Module extends \yii\base\Module
     {
         /** @noinspection PhpIncompatibleReturnTypeInspection */
         return $this->createInternal($activity);
-    }
-
-    /**
-     * Updates the specified business activity with the given details.
-     *
-     * @param BusinessActivity $activity The business activity object containing updated information.
-     *
-     * @return BusinessActivity The updated business activity object if the operation is successful.
-     *
-     * @throws BexioException If the update request fails.
-     */
-    public function updateBusinessActivity(BusinessActivity $activity): BusinessActivity
-    {
-        /** @noinspection PhpIncompatibleReturnTypeInspection */
-        return $this->updateInternal($activity);
-    }
-
-    /**
-     * Deletes the specified business activity from the system.
-     *
-     * @param BusinessActivity $activity The business activity object to delete.
-     *
-     * @return bool True if the business activity was successfully deleted.
-     *
-     * @throws BexioException If the deletion fails.
-     */
-    public function deleteBusinessActivity(BusinessActivity $activity): bool
-    {
-        return $this->deleteInternal($activity);
     }
 
     /**
@@ -365,6 +347,17 @@ class Module extends \yii\base\Module
 
         return $this->searchInternal(Timesheet::class, $criteria);
     }
+
+    /**
+     * Retrieves a list of timesheets.
+     *
+     * @return array The timesheets.
+     */
+    public function getTimesheets(): array
+    {
+        return $this->getInternal(Timesheet::class);
+    }
+
 
     /**
      * Retrieves the timesheet corresponding to the given ID.
@@ -451,6 +444,16 @@ class Module extends \yii\base\Module
         }
 
         return $this->searchInternal(Project::class, $criteria);
+    }
+
+    /**
+     * Retrieves a list of projects.
+     *
+     * @return array The projects.
+     */
+    public function getProjects(): array
+    {
+        return $this->getInternal(Project::class);
     }
 
     /**
@@ -548,6 +551,16 @@ class Module extends \yii\base\Module
         }
 
         return $this->searchInternal(Invoice::class, $criteria);
+    }
+
+    /**
+     * Retrieves a list of invoices.
+     *
+     * @return array The invoices.
+     */
+    public function getInvoices(): array
+    {
+        return $this->getInternal(Invoice::class);
     }
 
     /**
@@ -659,6 +672,16 @@ class Module extends \yii\base\Module
         }
 
         return $this->searchInternal(Offer::class, $criteria);
+    }
+
+    /**
+     * Retrieves a list of offers.
+     *
+     * @return array The offers.
+     */
+    public function getOffers(): array
+    {
+        return $this->getInternal(Offer::class);
     }
 
     /**
@@ -777,6 +800,16 @@ class Module extends \yii\base\Module
     }
 
     /**
+     * Retrieves a list of contacts.
+     *
+     * @return array The contacts.
+     */
+    public function getContacts(): array
+    {
+        return $this->getInternal(Contact::class);
+    }
+
+    /**
      * Retrieves the contact corresponding to the given ID.
      *
      * @param int $id The identifier of the contact to retrieve.
@@ -859,6 +892,16 @@ class Module extends \yii\base\Module
     }
 
     /**
+     * Retrieves a list of salutations.
+     *
+     * @return array The salutations.
+     */
+    public function getSalutations(): array
+    {
+        return $this->getInternal(Salutation::class);
+    }
+
+    /**
      * Retrieves the salutation corresponding to the given ID.
      *
      * @param int $id The identifier of the salutation to retrieve.
@@ -938,6 +981,16 @@ class Module extends \yii\base\Module
         }
 
         return $this->searchInternal(Title::class, $criteria);
+    }
+
+    /**
+     * Retrieves a list of titles.
+     *
+     * @return array The titles.
+     */
+    public function getTitles(): array
+    {
+        return $this->getInternal(Title::class);
     }
 
     /**
@@ -1028,6 +1081,16 @@ class Module extends \yii\base\Module
     }
 
     /**
+     * Retrieves a list of countries.
+     *
+     * @return Country[] An array of country objects.
+     */
+    public function getCountries(): array
+    {
+        return $this->getInternal(Country::class);
+    }
+
+    /**
      * Retrieves the country corresponding to the given ID.
      *
      * @param int $id The identifier of the country to retrieve.
@@ -1110,59 +1173,12 @@ class Module extends \yii\base\Module
     }
 
     /**
-     * Retrieves the language corresponding to the given ID.
+     * Retrieves a list of languages.
      *
-     * @param int $id The identifier of the language to retrieve.
-     *
-     * @return Language|null The language object if found, or null if unavailable.
+     * @return Language[] An array of language objects.
      */
-    public function getLanguage(int $id): ?Language
+    public function getLanguages(): array
     {
-        /** @noinspection PhpIncompatibleReturnTypeInspection */
-        return $this->getInternal(Language::class, $id);
-    }
-
-    /**
-     * Creates a new language.
-     *
-     * @param Language $language The language object to create.
-     *
-     * @return Language The created language object.
-     *
-     * @throws BexioException If the creation fails.
-     */
-    public function createLanguage(Language $language): Language
-    {
-        /** @noinspection PhpIncompatibleReturnTypeInspection */
-        return $this->createInternal($language);
-    }
-
-    /**
-     * Updates an existing language.
-     *
-     * @param Language $language The language object to update.
-     *
-     * @return Language The updated language object.
-     *
-     * @throws BexioException If the update fails.
-     */
-    public function updateLanguage(Language $language): Language
-    {
-        /** @noinspection PhpIncompatibleReturnTypeInspection */
-        return $this->updateInternal($language);
-    }
-
-    /**
-     * Deletes a language.
-     *
-     * @param Language $language The language object to delete.
-     *
-     * @return bool True if the deletion was successful.
-     *
-     * @throws BexioException If the deletion fails.
-     */
-    public function deleteLanguage(Language $language): bool
-    {
-        return $this->deleteInternal($language);
+        return $this->getInternal(Language::class);
     }
 }

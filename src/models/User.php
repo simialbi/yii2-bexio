@@ -7,6 +7,14 @@ namespace simialbi\bexio\models;
  */
 class User extends Model
 {
+    public ?int $id;
+    public ?string $salutation_type;
+    public ?string $email;
+    public ?string $firstname;
+    public ?string $lastname;
+    public bool $is_superadmin = false;
+    public bool $is_accountant = false;
+
     /**
      * {@inheritDoc}
      */
@@ -15,12 +23,6 @@ class User extends Model
         return '/3.0/users';
     }
 
-    public ?int $id;
-    public ?string $email;
-    public ?string $firstname;
-    public ?string $lastname;
-    public ?bool $is_active;
-
     /**
      * {@inheritDoc}
      */
@@ -28,10 +30,13 @@ class User extends Model
     {
         return [
             [['id'], 'integer'],
-            [['email', 'firstname', 'lastname'], 'string'],
-            [['is_active'], 'boolean'],
+            [['firstname', 'lastname', 'salutation_type'], 'string'],
+            ['email', 'email', 'enableIDN' => function_exists('idn_to_ascii')],
+            [['is_accountant', 'is_superadmin'], 'boolean'],
+            ['is_accountant', 'default', 'value' => false],
+            ['is_superadmin', 'default', 'value' => false],
 
-            [['email', 'firstname', 'lastname'], 'required']
+            [['email', 'firstname', 'lastname', 'is_accountant', 'is_superadmin'], 'required']
         ];
     }
 

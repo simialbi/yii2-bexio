@@ -8,7 +8,7 @@ class BusinessActivity extends Model
 {
     public ?int $id;
     public string $name;
-    public ?bool $default_is_billable;
+    public bool $default_is_billable = true;
     public ?float $default_price_per_hour;
     public ?int $account_id;
 
@@ -17,7 +17,7 @@ class BusinessActivity extends Model
      */
     public static function tableName(): string
     {
-        return '/2.0/client/business_activity';
+        return '/2.0/client_service';
     }
 
     /**
