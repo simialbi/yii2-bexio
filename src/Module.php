@@ -26,6 +26,11 @@ use yii\httpclient\Exception;
 class Module extends \yii\base\Module
 {
     /**
+     * @inheritdoc
+     */
+    public $controllerNamespace = 'simialbi\bexio\controllers';
+
+    /**
      * @var string The bearer token
      */
     public string $accessToken;
