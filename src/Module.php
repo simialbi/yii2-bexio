@@ -14,6 +14,8 @@ use simialbi\bexio\models\Salutation;
 use simialbi\bexio\models\Timesheet;
 use simialbi\bexio\models\Title;
 use simialbi\bexio\models\User;
+use yii\authclient\Collection;
+use yii\authclient\OpenIdConnect;
 use yii\base\InvalidConfigException;
 use yii\di\Instance;
 use yii\helpers\Json;
@@ -27,9 +29,33 @@ class Module extends \yii\base\Module
      * @var string The bearer token
      */
     public string $accessToken;
+    /**
+     * @var string The base URL of the API.
+     */
     public string $baseUrl = 'https://api.bexio.com';
+
+    /**
+     * @var string The issuer URL for OIDC authentication.
+     */
+    public string $issuerUrl = 'https://auth.bexio.com/realms/bexio';
+
+    /**
+     * @var string The client ID for OIDC authentication.
+     */
     public string $clientId;
+    /**
+     * @var string The client secret for OIDC authentication.
+     */
     public string $clientSecret;
+
+    /**
+     * @var string[] The scopes for OIDC authentication.
+     */
+    public array $scopes = [
+        'openid',
+        'profile',
+        'offline_access'
+    ];
     /**
      * @var Client The http client configuration.
      */
@@ -47,18 +73,46 @@ class Module extends \yii\base\Module
     {
         /** @var Model $modelClass */
         try {
-            $request = $this->_connection->createRequest()
-                ->setUrl($modelClass::tableName() . ($id ? "/$id" : ''))
-                ->setMethod('get');
-            $response = $request->send();
+            if (isset($this->_connection)) {
+                $request = $this->_connection->createRequest()
+                    ->setUrl($modelClass::tableName() . ($id ? "/$id" : ''))
+                    ->setMethod('get');
+                $response = $request->send();
 
-            if ($response->isOk) {
+                if ($response->isOk) {
+                    if ($id) {
+                        return new $modelClass($response->getData());
+                    } else {
+                        $models = [];
+                        foreach ($response->getData() as $data) {
+                            $models[] = new $modelClass($data);
+                        }
+                        return $models;
+                    }
+                }
+            } else {
+                /** @var \yii\authclient\OpenIdConnect $client */
+                $client = $this->get('authClientCollection')->getClient('bexio');
+                $response = $client->api(
+                    $modelClass::tableName() . ($id ? "/$id" : ''),
+                    'GET',
+                    [],
+                    [
+                        'Accept' => 'application/json',
+                        'Content-Type' => 'application/json'
+                    ]
+                );
+
                 if ($id) {
-                    return new $modelClass($response->getData());
+                    $model = new $modelClass;
+                    $model->setAttributes($response);
+                    return $model;
                 } else {
                     $models = [];
-                    foreach ($response->getData() as $data) {
-                        $models[] = new $modelClass($data);
+                    foreach ($response as $data) {
+                        $model = new $modelClass;
+                        $model->setAttributes($data);
+                        $models[] = $model;
                     }
                     return $models;
                 }
@@ -81,16 +135,34 @@ class Module extends \yii\base\Module
     {
         /** @var Model $modelClass */
         try {
-            $request = $this->_connection->createRequest()
-                ->setUrl($modelClass::tableName() . '/search')
-                ->setMethod('post')
-                ->setContent(Json::encode($criteria));
-            $response = $request->send();
+            if (isset($this->_connection)) {
+                $request = $this->_connection->createRequest()
+                    ->setUrl($modelClass::tableName() . '/search')
+                    ->setMethod('post')
+                    ->setContent(Json::encode($criteria));
+                $response = $request->send();
 
-            if ($response->isOk) {
+                if ($response->isOk) {
+                    return array_map(function (array $data) use ($modelClass) {
+                        return new $modelClass($data);
+                    }, $response->getData());
+                }
+            } else {
+                /** @var \yii\authclient\OpenIdConnect $client */
+                $client = $this->get('authClientCollection')->getClient('bexio');
+                $response = $client->api(
+                    $modelClass::tableName() . '/search',
+                    'POST',
+                    Json::encode($criteria),
+                    [
+                        'Accept' => 'application/json',
+                        'Content-Type' => 'application/json'
+                    ]
+                );
+
                 return array_map(function (array $data) use ($modelClass) {
                     return new $modelClass($data);
-                }, $response->getData());
+                }, $response);
             }
         } catch (Exception|InvalidConfigException $e) {
             var_dump($e->getMessage());
@@ -112,22 +184,45 @@ class Module extends \yii\base\Module
     {
         $modelClass = get_class($model);
         try {
-            $request = $this->_connection->createRequest()
-                ->setUrl($modelClass::tableName())
-                ->setMethod('post')
-                ->setContent(Json::encode(array_filter($model->toArray(), function (mixed $value) {
-                    return $value !== null;
-                })));
-            $response = $request->send();
+            if (isset($this->_connection)) {
+                $request = $this->_connection->createRequest()
+                    ->setUrl($modelClass::tableName())
+                    ->addHeaders(['Content-Type' => 'application/json'])
+                    ->setMethod('post')
+                    ->setContent(Json::encode(array_filter($model->toArray(), function (mixed $value) {
+                        return $value !== null;
+                    })));
+                $response = $request->send();
 
-            if ($response->isOk) {
-                return new $modelClass($response->getData());
+                if ($response->isOk) {
+                    $model = new $modelClass();
+                    $model->setAttributes($response->getData());
+                    return $model;
+                }
+            } else {
+                /** @var \yii\authclient\OpenIdConnect $client */
+                $client = $this->get('authClientCollection')->getClient('bexio');
+                $response = $client->api(
+                    $modelClass::tableName(),
+                    'POST',
+                    Json::encode(array_filter($model->toArray(), function (mixed $value) {
+                        return $value !== null;
+                    })),
+                    [
+                        'Accept' => 'application/json',
+                        'Content-Type' => 'application/json'
+                    ]
+                );
+
+                $model = new $modelClass;
+                $model->setAttributes($response);
+                return $model;
             }
         } catch (Exception|InvalidConfigException $e) {
             throw new BexioException("Failed to create " . StringHelper::basename($modelClass) . ": {$e->getMessage()}");
         }
 
-        throw new BexioException("Failed to create " . StringHelper::basename($modelClass) . ": " . ($response->getData()['message'] ?? 'Unknown error'));
+        throw new BexioException("Failed to create " . StringHelper::basename($modelClass) . ": " . ($response->getData()['message'] ?? $response->getData()['error']['message'] ?? 'Unknown error'));
     }
 
     /**
@@ -142,16 +237,39 @@ class Module extends \yii\base\Module
     {
         $modelClass = get_class($model);
         try {
-            $request = $this->_connection->createRequest()
-                ->setUrl($modelClass::tableName() . '/' . $model->id)
-                ->setMethod('post')
-                ->setContent(Json::encode(array_filter($model->toArray(), function (mixed $value) {
-                    return $value !== null;
-                })));
-            $response = $request->send();
+            if (isset($this->_connection)) {
+                $request = $this->_connection->createRequest()
+                    ->setUrl($modelClass::tableName() . '/' . $model->id)
+                    ->addHeaders(['Content-Type' => 'application/json'])
+                    ->setMethod('post')
+                    ->setContent(Json::encode(array_filter($model->toArray(), function (mixed $value) {
+                        return $value !== null;
+                    })));
+                $response = $request->send();
 
-            if ($response->isOk) {
-                return new $modelClass($response->getData());
+                if ($response->isOk) {
+                    $model = new $modelClass();
+                    $model->setAttributes($response->getData());
+                    return $model;
+                }
+            } else {
+                /** @var \yii\authclient\OpenIdConnect $client */
+                $client = $this->get('authClientCollection')->getClient('bexio');
+                $response = $client->api(
+                    $modelClass::tableName() . '/' . $model->id,
+                    'POST',
+                    Json::encode(array_filter($model->toArray(), function (mixed $value) {
+                        return $value !== null;
+                    })),
+                    [
+                        'Accept' => 'application/json',
+                        'Content-Type' => 'application/json'
+                    ]
+                );
+
+                $model = new $modelClass;
+                $model->setAttributes($response);
+                return $model;
             }
         } catch (Exception|InvalidConfigException $e) {
             throw new BexioException("Failed to update " . StringHelper::basename($modelClass) . ": {$e->getMessage()}");
@@ -172,12 +290,29 @@ class Module extends \yii\base\Module
     {
         $modelClass = get_class($model);
         try {
-            $request = $this->_connection->createRequest()
-                ->setUrl($modelClass::tableName() . '/' . $model->id)
-                ->setMethod('delete');
-            $response = $request->send();
+            if (isset($this->_connection)) {
+                $request = $this->_connection->createRequest()
+                    ->setUrl($modelClass::tableName() . '/' . $model->id)
+                    ->addHeaders(['Content-Type' => 'application/json'])
+                    ->setMethod('delete');
+                $response = $request->send();
 
-            if ($response->isOk) {
+                if ($response->isOk) {
+                    return true;
+                }
+            } else {
+                /** @var \yii\authclient\OpenIdConnect $client */
+                $client = $this->get('authClientCollection')->getClient('bexio');
+                $client->api(
+                    $modelClass::tableName() . '/' . $model->id,
+                    'DELETE',
+                    [],
+                    [
+                        'Accept' => 'application/json',
+                        'Content-Type' => 'application/json'
+                    ]
+                );
+
                 return true;
             }
         } catch (Exception|InvalidConfigException $e) {
@@ -189,38 +324,51 @@ class Module extends \yii\base\Module
 
     /**
      * {@inheritDoc}
+     *
+     * @throws InvalidConfigException
      */
     public function init(): void
     {
-        $config = [
-            'class' => Client::class,
-            'baseUrl' => $this->baseUrl,
-            'transport' => 'yii\httpclient\CurlTransport',
-            'requestConfig' => [
-                'headers' => [
-                    'Accept' => 'application/json'
-                ],
-                'format' => Client::FORMAT_JSON,
-                'options' => [
-                    'timeout' => 10,
-                    'ssl_verifypeer' => false,
-                    'ssl_verifyhost' => false
+        if (isset($this->clientId, $this->clientSecret)) {
+            $this->setComponents([
+                'authClientCollection' => [
+                    'class' => Collection::class,
+                    'clients' => [
+                        'bexio' => [
+                            'class' => OpenIdConnect::class,
+                            'apiBaseUrl' => $this->baseUrl,
+                            'clientId' => $this->clientId,
+                            'clientSecret' => $this->clientSecret,
+                            'issuerUrl' => $this->issuerUrl,
+                            'scope' => implode(' ', $this->scopes)
+                        ]
+                    ]
                 ]
-            ],
-            'responseConfig' => [
-                'format' => Client::FORMAT_JSON
-            ]
-        ];
-
-        if (isset($this->accessToken)) {
+            ]);
+        } elseif (isset($this->accessToken)) {
+            $config = [
+                'class' => Client::class,
+                'baseUrl' => $this->baseUrl,
+                'transport' => 'yii\httpclient\CurlTransport',
+                'requestConfig' => [
+                    'headers' => [
+                        'Accept' => 'application/json'
+                    ],
+                    'format' => Client::FORMAT_JSON,
+                    'options' => [
+                        'timeout' => 10,
+                        'ssl_verifypeer' => false,
+                        'ssl_verifyhost' => false
+                    ]
+                ],
+                'responseConfig' => [
+                    'format' => Client::FORMAT_JSON
+                ]
+            ];
             $config['requestConfig']['headers']['Authorization'] = 'Bearer ' . $this->accessToken;
-        } elseif ($this->clientId && $this->clientSecret) {
-            // TODO OIDC
-        } else {
-            throw new InvalidConfigException('Either accessToken or clientId and clientSecret must be set.');
+            $this->_connection = Instance::ensure($config, Client::class);
         }
 
-        $this->_connection = Instance::ensure($config, Client::class);
 
         parent::init();
     }
