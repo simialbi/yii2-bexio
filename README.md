@@ -8,8 +8,7 @@ This extension provides an interface to work with RESTful API from bexio to simp
 ![Build Status](https://github.com/simialbi/yii2-bexio/workflows/build/badge.svg)
 
 ## Resources
-* [yii2-restclient](https://github.com/simialbi/yii2-rest-client)
-* [\yii\db\ActiveRecord](http://www.yiiframework.com/doc-2.0/guide-db-active-record.html)
+* [yii2-authclient](https://github.com/yiisoft/yii2-authclient)
 
 ## Installation
 The preferred way to install this extension is through [composer](http://getcomposer.org/download/).
