@@ -14,6 +14,7 @@ use simialbi\bexio\models\Salutation;
 use simialbi\bexio\models\Timesheet;
 use simialbi\bexio\models\Title;
 use simialbi\bexio\models\User;
+use Yii;
 use yii\authclient\Collection;
 use yii\authclient\OpenIdConnect;
 use yii\base\InvalidConfigException;
@@ -67,21 +68,29 @@ class Module extends \yii\base\Module
     private Client $_connection;
 
     /**
-     * Generic GET request for a single model.
+     * Retrieves one or more model instances from the internal API endpoint for the specified model class.
      *
-     * @param string $modelClass The FQN of the model class.
-     * @param int|string|null $id The identifier of the model.
+     * @param string $modelClass The fully qualified model class name used to determine the API table name and
+     * instantiate results.
+     * @param int|string|null $id The optional model identifier. If provided, a single model instance is retrieved.
+     * @param int $limit The maximum number of records to retrieve when fetching multiple models.
+     * @param int $offset The number of records to skip when fetching multiple models.
      *
-     * @return Model|array|null The model(s) object if found, or null.
+     * @return Model|array|null A single model instance when an identifier is provided, an array of model instances when
+     * retrieving a collection, or null if the request fails.
      */
-    public function getInternal(string $modelClass, int|string|null $id = null): Model|array|null
+    public function getInternal(string $modelClass, int|string|null $id = null, int $limit = 500, int $offset = 0): Model|array|null
     {
         /** @var Model $modelClass */
         try {
             if (isset($this->_connection)) {
                 $request = $this->_connection->createRequest()
                     ->setUrl($modelClass::tableName() . ($id ? "/$id" : ''))
-                    ->setMethod('get');
+                    ->setMethod('get')
+                    ->addData([
+                        'limit' => $limit,
+                        'offset' => $offset
+                    ]);
                 $response = $request->send();
 
                 if ($response->isOk) {
@@ -101,7 +110,10 @@ class Module extends \yii\base\Module
                 $response = $client->api(
                     $modelClass::tableName() . ($id ? "/$id" : ''),
                     'GET',
-                    [],
+                    [
+                        'limit' => $limit,
+                        'offset' => $offset
+                    ],
                     [
                         'Accept' => 'application/json',
                         'Content-Type' => 'application/json'
@@ -350,6 +362,11 @@ class Module extends \yii\base\Module
                     ]
                 ]
             ]);
+            if (Yii::$app->session->has('bexio_access_token')) {
+                $this->get('authClientCollection')
+                    ->getClient('bexio')
+                    ->setAccessToken(Yii::$app->session->get('bexio_access_token'));
+            }
         } elseif (isset($this->accessToken)) {
             $config = [
                 'class' => Client::class,
@@ -443,11 +460,14 @@ class Module extends \yii\base\Module
     /**
      * Retrieves a list of business activities.
      *
+     * @param int $limit The maximum number of business activities to retrieve (default is 500).
+     * @param int $offset The offset for pagination (default is 0).
+     *
      * @return array The business activities.
      */
-    public function getBusinessActivities(): array
+    public function getBusinessActivities(int $limit = 500, int $offset = 0): array
     {
-        return $this->getInternal(BusinessActivity::class);
+        return $this->getInternal(BusinessActivity::class, null, $limit, $offset);
     }
 
     /**
@@ -502,13 +522,18 @@ class Module extends \yii\base\Module
     }
 
     /**
-     * Retrieves a list of timesheets.
+     * Retrieves a list of timesheets with optional pagination.
      *
-     * @return array The timesheets.
+     * @param int $limit The maximum number of timesheets to retrieve.
+     * @param int $offset The number of timesheets to skip before starting retrieval.
+     *
+     * @return array The retrieved timesheets.
+     *
+     * @throws BexioException If the retrieval fails.
      */
-    public function getTimesheets(): array
+    public function getTimesheets(int $limit = 500, int $offset = 0): array
     {
-        return $this->getInternal(Timesheet::class);
+        return $this->getInternal(Timesheet::class, null, $limit, $offset);
     }
 
 
@@ -602,11 +627,14 @@ class Module extends \yii\base\Module
     /**
      * Retrieves a list of projects.
      *
+     * @param int $limit The maximum number of projects to retrieve (default is 500).
+     * @param int $offset The starting index for retrieving projects (default is 0).
+     *
      * @return array The projects.
      */
-    public function getProjects(): array
+    public function getProjects(int $limit = 500, int $offset = 0): array
     {
-        return $this->getInternal(Project::class);
+        return $this->getInternal(Project::class, null, $limit, $offset);
     }
 
     /**
@@ -709,11 +737,14 @@ class Module extends \yii\base\Module
     /**
      * Retrieves a list of invoices.
      *
+     * @param int $limit The maximum number of invoices to retrieve (default is 500).
+     * @param int $offset The offset for pagination (default is 0).
+     *
      * @return array The invoices.
      */
-    public function getInvoices(): array
+    public function getInvoices(int $limit = 500, int $offset = 0): array
     {
-        return $this->getInternal(Invoice::class);
+        return $this->getInternal(Invoice::class, null, $limit, $offset);
     }
 
     /**
@@ -830,11 +861,14 @@ class Module extends \yii\base\Module
     /**
      * Retrieves a list of offers.
      *
+     * @param int $limit The maximum number of offers to retrieve (default is 500).
+     * @param int $offset The offset for pagination (default is 0).
+     *
      * @return array The offers.
      */
-    public function getOffers(): array
+    public function getOffers(int $limit = 500, int $offset = 0): array
     {
-        return $this->getInternal(Offer::class);
+        return $this->getInternal(Offer::class, null, $limit, $offset);
     }
 
     /**
@@ -955,11 +989,14 @@ class Module extends \yii\base\Module
     /**
      * Retrieves a list of contacts.
      *
+     * @param int $limit The maximum number of contacts to retrieve (default is 500).
+     * @param int $offset The starting index for retrieving contacts (default is 0).
+     *
      * @return array The contacts.
      */
-    public function getContacts(): array
+    public function getContacts(int $limit = 500, int $offset = 0): array
     {
-        return $this->getInternal(Contact::class);
+        return $this->getInternal(Contact::class, null, $limit, $offset);
     }
 
     /**
@@ -1047,11 +1084,14 @@ class Module extends \yii\base\Module
     /**
      * Retrieves a list of salutations.
      *
+     * @param int $limit The maximum number of salutations to retrieve (default is 500).
+     * @param int $offset The offset for pagination (default is 0).
+     *
      * @return array The salutations.
      */
-    public function getSalutations(): array
+    public function getSalutations(int $limit = 500, int $offset = 0): array
     {
-        return $this->getInternal(Salutation::class);
+        return $this->getInternal(Salutation::class, null, $limit, $offset);
     }
 
     /**
@@ -1139,11 +1179,14 @@ class Module extends \yii\base\Module
     /**
      * Retrieves a list of titles.
      *
+     * @param int $limit The maximum number of titles to retrieve (default is 500).
+     * @param int $offset The offset for pagination (default is 0).
+     *
      * @return array The titles.
      */
-    public function getTitles(): array
+    public function getTitles(int $limit = 500, int $offset = 0): array
     {
-        return $this->getInternal(Title::class);
+        return $this->getInternal(Title::class, null, $limit, $offset);
     }
 
     /**
@@ -1236,11 +1279,14 @@ class Module extends \yii\base\Module
     /**
      * Retrieves a list of countries.
      *
+     * @param int $limit The maximum number of countries to retrieve (default is 500).
+     * @param int $offset The offset for pagination (default is 0).
+     *
      * @return Country[] An array of country objects.
      */
-    public function getCountries(): array
+    public function getCountries(int $limit = 500, int $offset = 0): array
     {
-        return $this->getInternal(Country::class);
+        return $this->getInternal(Country::class, null, $limit, $offset);
     }
 
     /**
@@ -1328,10 +1374,13 @@ class Module extends \yii\base\Module
     /**
      * Retrieves a list of languages.
      *
+     * @param int $limit The maximum number of languages to retrieve (default is 500).
+     * @param int $offset The offset for pagination (default is 0).
+     *
      * @return Language[] An array of language objects.
      */
-    public function getLanguages(): array
+    public function getLanguages(int $limit = 500, int $offset = 0): array
     {
-        return $this->getInternal(Language::class);
+        return $this->getInternal(Language::class, null, $limit, $offset);
     }
 }

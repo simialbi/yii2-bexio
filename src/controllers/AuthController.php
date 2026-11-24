@@ -54,6 +54,10 @@ class AuthController extends Controller
 
         $url = Url::previous('bexio');
 
+        if (!str_starts_with($url, 'https://') && !str_starts_with($url, '/')) {
+            $url = '/' . $url;
+        }
+
         return $this->redirect($url ?? Yii::$app->homeUrl);
     }
 }

@@ -43,6 +43,9 @@ class OidcBehavior extends Behavior
     {
         if (!Yii::$app->session->has('bexio_access_token')) {
             $module = Module::getInstance();
+            if (!$module) {
+                $module = Yii::$app->getModule('bexio');
+            }
             Url::remember($this->owner->route, 'bexio');
             Yii::$app->response->redirect(["/{$module->id}/auth/index"]);
             Yii::$app->response->send();
