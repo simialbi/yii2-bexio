@@ -15,7 +15,7 @@ class BusinessActivity extends Model
     /**
      * {@inheritDoc}
      */
-    public static function endpoint(): string
+    public static function endpoint(array $scope = []): string
     {
         return '/2.0/client_service';
     }

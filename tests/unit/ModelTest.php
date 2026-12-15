@@ -6,6 +6,7 @@ use simialbi\bexio\BexioException;
 use simialbi\bexio\models\Contact;
 use simialbi\bexio\models\Invoice;
 use simialbi\bexio\models\Offer;
+use simialbi\bexio\models\Quote;
 use simialbi\bexio\models\User;
 use simialbi\bexio\tests\TestCase;
 use yii\base\ModelEvent;
@@ -128,16 +129,19 @@ class ModelTest extends TestCase
         $this->assertCount(0, $this->transport->requests);
     }
 
-    public function testOfferAndInvoiceEndpoints(): void
+    public function testDocumentEndpointsAndReadOnlyFields(): void
     {
-        $this->assertSame('/2.0/kb_offer', Offer::endpoint());
+        $this->assertSame('/2.0/kb_offer', Quote::endpoint());
+        $this->assertSame('/2.0/kb_offer', Offer::endpoint(), 'Offer is the deprecated alias of Quote');
         $this->assertSame('/2.0/kb_invoice', Invoice::endpoint());
-        $this->assertNotContains('document_nr', array_keys((new Offer(['document_nr' => 'x', 'title' => 'T']))->payload));
+
+        $payload = (new Quote(['title' => 'T', 'project_id' => 3, 'pr_project_id' => 4, 'total' => '10']))->payload;
+        $this->assertSame(['title' => 'T', 'pr_project_id' => 4], $payload);
     }
 
     public function testOfferValidationAndPositions(): void
     {
-        $offer = new Offer([
+        $offer = new Quote([
             'contact_id' => 1, 'user_id' => 1, 'mwst_type' => 0, 'mwst_is_net' => true,
             'is_valid_from' => '2025-01-31', 'positions' => [['type' => 'KbPositionText', 'text' => 'Hi']],
         ]);

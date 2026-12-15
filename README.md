@@ -60,8 +60,9 @@ public function behaviors(): array
 }
 ```
 
-Models live in `simialbi\bexio\models` (`Contact`, `Offer` (= quote), `Invoice`, `Project`, `Timesheet`,
-`BusinessActivity`, `Country`, `Language`, `Salutation`, `Title`, `User`):
+Models live in `simialbi\bexio\models`: `Contact`, `Quote`, `Order`, `Delivery`, `Invoice`, `Bill`, `Employee`,
+`Project`, `Milestone`, `WorkPackage`, `Timesheet`, `BusinessActivity`, `Country`, `Language`, `Salutation`, `Title`
+and `User`. (`Offer` is the deprecated old name of `Quote`.)
 
 ```php
 use simialbi\bexio\models\Contact;
@@ -77,6 +78,37 @@ if (!$new->save()) {
 }
 $new->delete();
 ```
+
+### Documents, bills, employees, projects
+
+```php
+// Quotes -> orders -> deliveries / invoices
+$quote = Quote::findOne(4);
+$quote->issue();                       // also: revertIssue, accept, reject, reissue, markAsSent, send(), pdf(), copy()
+$order = $quote->createOrder();
+$delivery = $order->createDelivery();  // Delivery can then be issued: $delivery->issue()
+$invoice = $order->createInvoice();
+
+// Bills (purchase): ids are UUIDs, no search endpoint, filter via the query
+$bills = Bill::findAll(100, 0, ['status' => 'TODO']);   // paged by page: $offset must be a multiple of $limit
+$bill->book();                         // also: markAsDraft(), duplicate()
+
+// Employees (payroll): listed without paging, cannot be deleted
+$employees = Employee::findAll();
+
+// Projects
+$project = Project::findOne(5);
+$project->archive();
+$project->unarchive();
+$milestone = $project->createMilestone(['name' => 'Launch', 'end_date' => '2025-06-30']);
+$milestone->save();
+$project->milestones;                  // Milestone[]
+$project->createWorkPackage(['name' => 'Design', 'pr_milestone_id' => $milestone->id])->save();
+$project->workPackages;                // WorkPackage[]
+Milestone::findOne(9, ['project_id' => 5]);   // nested resources need the project as scope
+```
+
+Action methods return whether bexio reported success; call `refresh()` afterwards to reload the status.
 
 Read failures throw `simialbi\bexio\BexioException` (with `statusCode` and `responseData`). Not every endpoint supports
 every operation (e.g. `Language` and `User` are read only in bexio); unsupported calls fail with an API error.

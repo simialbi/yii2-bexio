@@ -19,7 +19,7 @@ class User extends Model
     /**
      * {@inheritDoc}
      */
-    public static function endpoint(): string
+    public static function endpoint(array $scope = []): string
     {
         return '/3.0/users';
     }

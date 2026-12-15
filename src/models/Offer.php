@@ -3,27 +3,8 @@
 namespace simialbi\bexio\models;
 
 /**
- * A quote (called "offer" / `kb_offer` in the bexio API).
+ * @deprecated Use [[Quote]]. "Offer" is the old name of the same resource.
  */
-class Offer extends Document
+class Offer extends Quote
 {
-    public $is_valid_until;
-
-    /**
-     * {@inheritDoc}
-     */
-    public static function endpoint(): string
-    {
-        return '/2.0/kb_offer';
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function rules(): array
-    {
-        return array_merge(parent::rules(), [
-            ['is_valid_until', 'date', 'format' => 'php:Y-m-d'],
-        ]);
-    }
 }
