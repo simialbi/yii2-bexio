@@ -2,19 +2,16 @@
 
 namespace simialbi\bexio\models;
 
-/**
- */
 class Country extends Model
 {
-    public ?int $id;
-    public string $name;
-    public string $name_short;
-    public string $iso3166_alpha2;
+    public $name;
+    public $name_short;
+    public $iso3166_alpha2;
 
     /**
      * {@inheritDoc}
      */
-    public static function tableName(): string
+    public static function endpoint(): string
     {
         return '/2.0/country';
     }
@@ -28,8 +25,7 @@ class Country extends Model
             ['id', 'integer'],
             ['name', 'string', 'max' => 255],
             [['name_short', 'iso3166_alpha2'], 'string', 'max' => 2],
-
-            [['name', 'name_short', 'iso3166_alpha2'], 'required']
+            [['name', 'name_short', 'iso3166_alpha2'], 'required'],
         ];
     }
 }

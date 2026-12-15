@@ -29,28 +29,68 @@ to the `require` section of your `composer.json`.
 
 ## Configuration
 
-To use this module, configure the module in your application config:
+Register your application on https://developer.bexio.com/ and add `https://your-host/<module-id>/auth/callback`
+(e.g. `/bexio/auth/callback`) as an allowed redirect URL. Then configure the module:
+
 ```php
-    'modules' => [
-        'bexio' => [
-            'class' => 'simialbi\yii2\bexio\Module',
-            'clientId' => 'your-client-id', // get on https://developer.bexio.com/
-            'clientSecret' => 'your-client-secret',
-            'scopes' => ['openid', 'profile', 'offline_access', ...] // add application scopes you need here
-        ]
-    ]
+'modules' => [
+    'bexio' => [
+        'class' => 'simialbi\bexio\Module',
+        'clientId' => 'your-client-id',
+        'clientSecret' => 'your-client-secret',
+        'scopes' => ['openid', 'profile', 'offline_access', 'contact_show', 'contact_edit'], // what you need
+    ],
+],
 ```
 
-See [official documentation](https://docs.bexio.com/#section/Authentication/API-Scopes) for additional application scopes.
+See the [official documentation](https://docs.bexio.com/#section/Authentication/API-Scopes) for the available scopes.
 
-Be sure you registered your application on https://developer.bexio.com/ and added the `[[module_id]]/auth/callback` route
-as an allowed redirect URL.
+For scripts/console jobs you can instead set a static token: `'accessToken' => 'your-personal-access-token'`
+(`clientId`/`clientSecret` are then not needed).
 
 ## Usage
 
-In your controller where you want to use the Bexio API, include the [OidcBehavior](src/behaviors/OidcBehavior.php). This
-behavior ensures that a user possesses a valid Bexio access token in the session prior to executing a controller action.
-If the access token is missing, the behavior intercepts the request and redirects the user to an authentication page.
+Add the [OidcBehavior](src/behaviors/OidcBehavior.php) to controllers that use the API. It redirects users without a
+token to bexio's login and back. The token is stored in the session and refreshed automatically.
+
+```php
+public function behaviors(): array
+{
+    return ['oidc' => \simialbi\bexio\behaviors\OidcBehavior::class];
+}
+```
+
+Models live in `simialbi\bexio\models` (`Contact`, `Offer` (= quote), `Invoice`, `Project`, `Timesheet`,
+`BusinessActivity`, `Country`, `Language`, `Salutation`, `Title`, `User`):
+
+```php
+use simialbi\bexio\models\Contact;
+
+$contact = Contact::findOne(12);                       // null if not found
+$page = Contact::findAll(limit: 100, offset: 200);
+foreach (Contact::each() as $c) {}                     // iterates all pages
+$hits = Contact::search(['name_1' => 'Muster'], 'like');
+
+$new = new Contact(['name_1' => 'ACME', 'user_id' => 1, 'owner_id' => 1]);
+if (!$new->save()) {
+    var_dump($new->errors);                            // validation and API errors
+}
+$new->delete();
+```
+
+Read failures throw `simialbi\bexio\BexioException` (with `statusCode` and `responseData`). Not every endpoint supports
+every operation (e.g. `Language` and `User` are read only in bexio); unsupported calls fail with an API error.
+
+## Testing
+
+```
+composer install
+vendor/bin/phpunit --testsuite unit
+```
+
+Unit tests mock the HTTP transport. Integration tests (`--testsuite integration`) use `BEXIO_CLIENT_ID` and
+`BEXIO_CLIENT_SECRET` (and optionally `BEXIO_ACCESS_TOKEN` for a live API call) and are skipped when unset. In GitHub,
+add them under *Settings → Secrets and variables → Actions*.
 
 ## License
 

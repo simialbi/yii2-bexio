@@ -2,20 +2,17 @@
 
 namespace simialbi\bexio\models;
 
-/**
- */
 class Title extends Model
 {
+    public $name;
+
     /**
      * {@inheritDoc}
      */
-    public static function tableName(): string
+    public static function endpoint(): string
     {
         return '/2.0/title';
     }
-
-    public ?int $id;
-    public string $name;
 
     /**
      * {@inheritDoc}
@@ -25,8 +22,7 @@ class Title extends Model
         return [
             ['id', 'integer'],
             ['name', 'string', 'max' => 255],
-
-            ['name', 'required']
+            ['name', 'required'],
         ];
     }
 }

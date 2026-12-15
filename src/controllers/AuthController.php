@@ -3,61 +3,49 @@
 namespace simialbi\bexio\controllers;
 
 use Yii;
-use yii\base\InvalidConfigException;
 use yii\helpers\Url;
 use yii\web\Controller;
-use yii\web\HttpException;
+use yii\web\ForbiddenHttpException;
+use yii\web\Response;
 
 /**
+ * Handles the OpenID Connect authorization code flow.
+ *
  * @property-read \simialbi\bexio\Module $module
  */
 class AuthController extends Controller
 {
     /**
-     * Handles the index action for initiating the authentication process.
-     *
-     * @return \yii\web\Response Redirects the user to the authentication URL.
-     * @throws InvalidConfigException Thrown if the 'authClientCollection' component is not configured.
+     * Redirects to the bexio login page.
      */
-    public function actionIndex(): \yii\web\Response
+    public function actionIndex(): Response
     {
-        if (!$this->module->has('authClientCollection')) {
-            throw new InvalidConfigException('authClientCollection is required');
-        }
-
-        /** @var \yii\authclient\OpenIdConnect $client */
-        $client = $this->module->authClientCollection->getClient('bexio');
-        $client->setReturnUrl(Url::to(['auth/callback'], 'https'));
+        $client = $this->module->getClient();
+        $client->setReturnUrl(Url::to(["/{$this->module->id}/auth/callback"], true));
 
         return $this->redirect($client->buildAuthUrl());
     }
 
     /**
-     * Handles the callback action for authentication.
+     * Redirect target of the authorization server.
      *
-     * @param string $code The authorization code received from the authentication server.
+     * @param string|null $code Authorization code
+     * @param string|null $error Error reported by the authorization server
      *
-     * @return \yii\web\Response
-     * @throws InvalidConfigException If the 'authClientCollection' is not configured in the module.
-     * @throws HttpException
+     * @throws ForbiddenHttpException
      */
-    public function actionCallback(string $code): \yii\web\Response
+    public function actionCallback(?string $code = null, ?string $error = null): Response
     {
-        if (!$this->module->has('authClientCollection')) {
-            throw new InvalidConfigException('authClientCollection is required');
+        if ($error !== null || $code === null) {
+            throw new ForbiddenHttpException('bexio authorization failed' . ($error ? ": $error" : '.'));
         }
 
-        /** @var \yii\authclient\OpenIdConnect $client */
-        $client = $this->module->authClientCollection->getClient('bexio');
-
-        Yii::$app->session->set('bexio_access_token', $client->fetchAccessToken($code));
+        $client = $this->module->getClient();
+        $client->setReturnUrl(Url::to(["/{$this->module->id}/auth/callback"], true));
+        $this->module->storeToken($client->fetchAccessToken($code));
 
         $url = Url::previous('bexio');
 
-        if (!str_starts_with($url, 'https://') && !str_starts_with($url, '/')) {
-            $url = '/' . $url;
-        }
-
-        return $this->redirect($url ?? Yii::$app->homeUrl);
+        return $this->redirect($url ?: Yii::$app->getHomeUrl());
     }
 }

@@ -5,65 +5,71 @@ namespace simialbi\bexio\models;
 use libphonenumber\NumberParseException;
 use libphonenumber\PhoneNumberFormat;
 use libphonenumber\PhoneNumberUtil;
-use simialbi\bexio\Module;
+use simialbi\bexio\BexioException;
 use Yii;
 
 /**
- * @property-read Salutation $salutation
- * @property-read Title $title
- * @property-read Country $country
- * @property-read Language $language
- * @property-read User $user
- * @property-read User $owner
- * @property-read Invoice[] $invoices
+ * A contact (company or person).
+ *
+ * @property-read Salutation|null $salutation
+ * @property-read Title|null $title
+ * @property-read Country|null $country
+ * @property-read Language|null $language
+ * @property-read User|null $user
+ * @property-read User|null $owner
  * @property-read Offer[] $offers
+ * @property-read Invoice[] $invoices
  * @property-read Project[] $projects
- * @property-read Timesheet[] $timesheets
  */
 class Contact extends Model
 {
-    const CONTACT_TYPE_COMPANY = 1;
-    const CONTACT_TYPE_PERSON = 2;
-    public ?int $id;
-    public ?string $nr;
-    public int $contact_type_id = self::CONTACT_TYPE_COMPANY;
-    public string $name_1;
-    public ?string $name_2;
-    public ?int $salutation_id;
-    public ?string $salutation_form;
-    public ?int $title_id;
-    public ?string $birthday;
-    public ?string $address;
-    public ?string $street_name;
-    public ?string $house_number;
-    public ?string $address_addition;
-    public ?string $postcode;
-    public ?string $city;
-    public ?int $country_id;
-    public ?string $mail;
-    public ?string $mail_second;
-    public ?string $phone_fixed;
-    public ?string $phone_fixed_second;
-    public ?string $phone_mobile;
-    public ?string $fax;
-    public ?string $url;
-    public ?string $skype_name;
-    public ?string $remarks;
-    public ?int $language_id;
-    public bool $is_lead = false;
-    public ?string $contact_group_ids;
-    public ?string $contact_branch_ids;
-    public ?int $user_id;
-    public ?int $owner_id;
-    public ?string $updated_at;
-    public ?string $profile_image;
+    public const TYPE_COMPANY = 1;
+    public const TYPE_PERSON = 2;
+
+    public $nr;
+    public $contact_type_id = self::TYPE_COMPANY;
+    public $name_1;
+    public $name_2;
+    public $salutation_id;
+    public $salutation_form;
+    public $title_id;
+    public $birthday;
+    public $street_name;
+    public $house_number;
+    public $address_addition;
+    public $postcode;
+    public $city;
+    public $country_id;
+    public $mail;
+    public $mail_second;
+    public $phone_fixed;
+    public $phone_fixed_second;
+    public $phone_mobile;
+    public $fax;
+    public $url;
+    public $skype_name;
+    public $remarks;
+    public $language_id;
+    public $contact_group_ids;
+    public $contact_branch_ids;
+    public $user_id;
+    public $owner_id;
+    public $updated_at;
 
     /**
      * {@inheritDoc}
      */
-    public static function tableName(): string
+    public static function endpoint(): string
     {
         return '/2.0/contact';
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public static function readOnlyAttributes(): array
+    {
+        return array_merge(parent::readOnlyAttributes(), ['address', 'profile_image']);
     }
 
     /**
@@ -72,157 +78,94 @@ class Contact extends Model
     public function rules(): array
     {
         return [
-            [['id', 'user_id', 'owner_id'], 'integer'],
-            ['contact_type_id', 'in', 'range' => [self::CONTACT_TYPE_COMPANY, self::CONTACT_TYPE_PERSON]],
-            [['name_1', 'name_2', 'mail', 'salutation_form', 'address', 'street_name', 'house_number', 'address_addition', 'city', 'skype_name', 'remarks', 'profile_image'], 'string'],
-            [['phone_fixed', 'phone_fixed_second', 'phone_mobile', 'fax'], 'filter', 'filter' => function (?string $value): ?string {
-                if (empty($value)) {
-                    return null;
-                }
-
-                try {
-                    $language = explode('-', Yii::$app->language);
-                    $region = (count($language) > 1) ? $language[1] : strtoupper($language[0]);
-                    $util = PhoneNumberUtil::getInstance();
-                    $numberPrototype = $util->parse($value, $region);
-
-                    return $util->format($numberPrototype, PhoneNumberFormat::INTERNATIONAL);
-                } catch (NumberParseException) {
-                    return $value;
-                }
-            }],
-            [['mail', 'mail_second'], 'email', 'enableIDN' => function_exists('idn_to_ascii')],
-            ['updated_at', 'date', 'format' => 'yyyy-MM-dd HH:mm:ss'],
-            ['is_lead', 'boolean'],
-
-            ['is_lead', 'default', 'value' => false],
-            ['contact_type_id', 'default', 'value' => self::CONTACT_TYPE_PERSON],
-
-            [['name_1', 'contact_type_id', 'is_lead'], 'required']
+            [['id', 'salutation_id', 'title_id', 'country_id', 'language_id', 'user_id', 'owner_id'], 'integer'],
+            ['contact_type_id', 'in', 'range' => [self::TYPE_COMPANY, self::TYPE_PERSON]],
+            [['nr', 'name_1', 'name_2', 'salutation_form', 'street_name', 'house_number', 'address_addition',
+                'postcode', 'city', 'url', 'skype_name', 'remarks', 'contact_group_ids', 'contact_branch_ids'],
+                'string'],
+            ['birthday', 'date', 'format' => 'php:Y-m-d'],
+            [['mail', 'mail_second'], 'email'],
+            [['phone_fixed', 'phone_fixed_second', 'phone_mobile', 'fax'], 'filter', 'skipOnEmpty' => true,
+                'filter' => [$this, 'normalizePhone']],
+            [['name_1', 'contact_type_id', 'user_id', 'owner_id'], 'required'],
         ];
     }
 
     /**
-     * Get associated salutation
-     *
-     * @return ?Salutation
+     * Format a phone number internationally, based on the application language's region. Unparseable values are
+     * returned unchanged.
      */
+    public function normalizePhone(?string $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        try {
+            $parts = explode('-', Yii::$app->language);
+            $region = count($parts) > 1 ? $parts[1] : strtoupper($parts[0]);
+            $util = PhoneNumberUtil::getInstance();
+
+            return $util->format($util->parse($value, $region), PhoneNumberFormat::INTERNATIONAL);
+        } catch (NumberParseException) {
+            return $value;
+        }
+    }
+
     public function getSalutation(): ?Salutation
     {
-        if ($this->salutation_id === null) {
-            return null;
-        }
-
-        return Module::getInstance()->getSalutation($this->salutation_id);
+        return $this->salutation_id ? Salutation::findOne($this->salutation_id) : null;
     }
 
-    /**
-     * Get associated title
-     *
-     * @return ?Title
-     */
     public function getTitle(): ?Title
     {
-        if ($this->title_id === null) {
-            return null;
-        }
-
-        return Module::getInstance()->getTitle($this->title_id);
+        return $this->title_id ? Title::findOne($this->title_id) : null;
     }
 
-    /**
-     * Get associated country
-     *
-     * @return ?Title
-     */
     public function getCountry(): ?Country
     {
-        if ($this->country_id === null) {
-            return null;
-        }
-
-        return Module::getInstance()->getCountry($this->country_id);
+        return $this->country_id ? Country::findOne($this->country_id) : null;
     }
 
-    /**
-     * Get associated language
-     *
-     * @return ?Language
-     */
     public function getLanguage(): ?Language
     {
-        if ($this->language_id === null) {
-            return null;
-        }
-
-        return Module::getInstance()->getLanguage($this->language_id);
+        return $this->language_id ? Language::findOne($this->language_id) : null;
     }
 
-    /**
-     * Get associated user
-     *
-     * @return ?User
-     */
     public function getUser(): ?User
     {
-        if ($this->user_id === null) {
-            return null;
-        }
-
-        return Module::getInstance()->getUser($this->user_id);
+        return $this->user_id ? User::findOne($this->user_id) : null;
     }
 
-    /**
-     * Get associated owner
-     *
-     * @return ?User
-     */
     public function getOwner(): ?User
     {
-        if ($this->owner_id === null) {
-            return null;
-        }
-
-        return Module::getInstance()->getUser($this->owner_id);
+        return $this->owner_id ? User::findOne($this->owner_id) : null;
     }
 
     /**
-     * Get associated invoices
-     *
-     * @return Invoice[]
-     */
-    public function getInvoices(): array
-    {
-        return Module::getInstance()->searchInvoice(contact_id: $this->id);
-    }
-
-    /**
-     * Get associated offers
-     *
      * @return Offer[]
+     * @throws BexioException
      */
     public function getOffers(): array
     {
-        return Module::getInstance()->searchOffer(contact_id: $this->id);
+        return Offer::search(['contact_id' => $this->id]);
     }
 
     /**
-     * Get associated projects
-     *
+     * @return Invoice[]
+     * @throws BexioException
+     */
+    public function getInvoices(): array
+    {
+        return Invoice::search(['contact_id' => $this->id]);
+    }
+
+    /**
      * @return Project[]
+     * @throws BexioException
      */
     public function getProjects(): array
     {
-        return Module::getInstance()->searchProject(null, $this->id);
-    }
-
-    /**
-     * Get associated timesheets
-     *
-     * @return Timesheet[]
-     */
-    public function getTimesheets(): array
-    {
-        return Module::getInstance()->searchTimesheet(null, null, $this->id);
+        return Project::search(['contact_id' => $this->id]);
     }
 }
