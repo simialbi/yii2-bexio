@@ -68,6 +68,62 @@ class Module extends \yii\base\Module
     private Client $_connection;
 
     /**
+     * {@inheritDoc}
+     *
+     * @throws InvalidConfigException
+     */
+    public function init(): void
+    {
+        if (isset($this->clientId, $this->clientSecret)) {
+            $this->setComponents([
+                'authClientCollection' => [
+                    'class' => Collection::class,
+                    'clients' => [
+                        'bexio' => [
+                            'class' => OpenIdConnect::class,
+                            'apiBaseUrl' => $this->baseUrl,
+                            'clientId' => $this->clientId,
+                            'clientSecret' => $this->clientSecret,
+                            'issuerUrl' => $this->issuerUrl,
+                            'scope' => implode(' ', $this->scopes)
+                        ]
+                    ]
+                ]
+            ]);
+            if (Yii::$app->session->has('bexio_access_token')) {
+                $this->get('authClientCollection')
+                    ->getClient('bexio')
+                    ->setAccessToken(Yii::$app->session->get('bexio_access_token'));
+            }
+        } elseif (isset($this->accessToken)) {
+            $config = [
+                'class' => Client::class,
+                'baseUrl' => $this->baseUrl,
+                'transport' => 'yii\httpclient\CurlTransport',
+                'requestConfig' => [
+                    'headers' => [
+                        'Accept' => 'application/json'
+                    ],
+                    'format' => Client::FORMAT_JSON,
+                    'options' => [
+                        'timeout' => 10,
+                        'ssl_verifypeer' => false,
+                        'ssl_verifyhost' => false
+                    ]
+                ],
+                'responseConfig' => [
+                    'format' => Client::FORMAT_JSON
+                ]
+            ];
+            $config['requestConfig']['headers']['Authorization'] = 'Bearer ' . $this->accessToken;
+            $this->_connection = Instance::ensure($config, Client::class);
+        }
+
+
+        parent::init();
+    }
+
+    /**
      * Retrieves one or more model instances from the internal API endpoint for the specified model class.
      *
      * @param string $modelClass The fully qualified model class name used to determine the API table name and
@@ -119,6 +175,7 @@ class Module extends \yii\base\Module
                         'Content-Type' => 'application/json'
                     ]
                 );
+                Yii::$app->session->set('bexio_access_token', $client->getAccessToken());
 
                 if ($id) {
                     $model = new $modelClass;
@@ -176,6 +233,7 @@ class Module extends \yii\base\Module
                         'Content-Type' => 'application/json'
                     ]
                 );
+                Yii::$app->session->set('bexio_access_token', $client->getAccessToken());
 
                 return array_map(function (array $data) use ($modelClass) {
                     return new $modelClass($data);
@@ -230,6 +288,7 @@ class Module extends \yii\base\Module
                         'Content-Type' => 'application/json'
                     ]
                 );
+                Yii::$app->session->set('bexio_access_token', $client->getAccessToken());
 
                 $model = new $modelClass;
                 $model->setAttributes($response);
@@ -283,6 +342,7 @@ class Module extends \yii\base\Module
                         'Content-Type' => 'application/json'
                     ]
                 );
+                Yii::$app->session->set('bexio_access_token', $client->getAccessToken());
 
                 $model = new $modelClass;
                 $model->setAttributes($response);
@@ -329,6 +389,7 @@ class Module extends \yii\base\Module
                         'Content-Type' => 'application/json'
                     ]
                 );
+                Yii::$app->session->set('bexio_access_token', $client->getAccessToken());
 
                 return true;
             }
@@ -337,62 +398,6 @@ class Module extends \yii\base\Module
         }
 
         throw new BexioException("Failed to delete " . StringHelper::basename($modelClass) . ": " . ($response->getData()['message'] ?? 'Unknown error'));
-    }
-
-    /**
-     * {@inheritDoc}
-     *
-     * @throws InvalidConfigException
-     */
-    public function init(): void
-    {
-        if (isset($this->clientId, $this->clientSecret)) {
-            $this->setComponents([
-                'authClientCollection' => [
-                    'class' => Collection::class,
-                    'clients' => [
-                        'bexio' => [
-                            'class' => OpenIdConnect::class,
-                            'apiBaseUrl' => $this->baseUrl,
-                            'clientId' => $this->clientId,
-                            'clientSecret' => $this->clientSecret,
-                            'issuerUrl' => $this->issuerUrl,
-                            'scope' => implode(' ', $this->scopes)
-                        ]
-                    ]
-                ]
-            ]);
-            if (Yii::$app->session->has('bexio_access_token')) {
-                $this->get('authClientCollection')
-                    ->getClient('bexio')
-                    ->setAccessToken(Yii::$app->session->get('bexio_access_token'));
-            }
-        } elseif (isset($this->accessToken)) {
-            $config = [
-                'class' => Client::class,
-                'baseUrl' => $this->baseUrl,
-                'transport' => 'yii\httpclient\CurlTransport',
-                'requestConfig' => [
-                    'headers' => [
-                        'Accept' => 'application/json'
-                    ],
-                    'format' => Client::FORMAT_JSON,
-                    'options' => [
-                        'timeout' => 10,
-                        'ssl_verifypeer' => false,
-                        'ssl_verifyhost' => false
-                    ]
-                ],
-                'responseConfig' => [
-                    'format' => Client::FORMAT_JSON
-                ]
-            ];
-            $config['requestConfig']['headers']['Authorization'] = 'Bearer ' . $this->accessToken;
-            $this->_connection = Instance::ensure($config, Client::class);
-        }
-
-
-        parent::init();
     }
 
     /**
