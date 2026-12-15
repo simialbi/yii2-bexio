@@ -103,6 +103,8 @@ class Module extends \yii\base\Module
                 // The ID token is received directly from the token endpoint over TLS, in which case the OIDC spec
                 // permits skipping signature validation. This avoids requiring the web-token/jwt-* packages.
                 'validateJws' => false,
+                // The discovery document is cached in the app's "cache" component. Without one, don't cache.
+                'cache' => Yii::$app->has('cache') ? 'cache' : null,
             ], $this->clientConfig));
 
             if ($this->accessToken !== null) {

@@ -82,4 +82,17 @@ class ModuleTest extends TestCase
         $this->assertSame('openid contact_show', $client->scope);
         $this->assertSame('https://auth.bexio.com/realms/bexio', $client->issuerUrl);
     }
+
+    public function testClientWorksWithoutCacheComponent(): void
+    {
+        $this->assertFalse(Yii::$app->has('cache'));
+        $this->assertNull($this->module()->getClient()->getCache());
+    }
+
+    public function testClientUsesCacheComponentIfPresent(): void
+    {
+        Yii::$app->set('cache', ['class' => \yii\caching\ArrayCache::class]);
+        $this->module()->clientConfig = [];
+        $this->assertInstanceOf(\yii\caching\ArrayCache::class, $this->module()->getClient()->getCache());
+    }
 }
