@@ -8,6 +8,7 @@ use Yii;
 use yii\base\InvalidArgumentException;
 use yii\base\InvalidConfigException;
 use yii\base\ModelEvent;
+use yii\httpclient\Exception;
 
 /**
  * Base class for bexio resources.
@@ -199,11 +200,13 @@ abstract class Model extends \yii\base\Model
      * @param array $criteria Either `['field' => 'value']` (all combined with `$operator`) or a ready list of
      * `['field' => ..., 'value' => ..., 'criteria' => ...]` items.
      * @param string $operator Operator for the shorthand form, e.g. `=`, `like`, `>`, `in`.
+     * @param int $limit Maximum number of records to return.
+     * @param int $offset Offset for the first record to return.
      *
      * @return static[]
-     * @throws BexioException
+     * @throws BexioException|Exception|InvalidConfigException
      */
-    public static function search(array $criteria, string $operator = '=', int $limit = 500, int $offset = 0): array
+    public static function search(array $criteria, string $operator = 'like', int $limit = 500, int $offset = 0): array
     {
         $payload = [];
         foreach ($criteria as $field => $value) {
@@ -221,6 +224,11 @@ abstract class Model extends \yii\base\Model
         return array_map([static::class, 'populate'], $data);
     }
 
+    /**
+     * Indicates whether this record is new and has not been assigned an identifier.
+     *
+     * @return bool True if the record is new, false otherwise.
+     */
     public function getIsNewRecord(): bool
     {
         return empty($this->id);
@@ -228,6 +236,8 @@ abstract class Model extends \yii\base\Model
 
     /**
      * Parent keys of this record (see [[scopeAttributes()]]).
+     *
+     * @return array Parent keys of this record.
      */
     public function getScope(): array
     {
@@ -241,6 +251,9 @@ abstract class Model extends \yii\base\Model
 
     /**
      * URL of this record. Requires a saved record.
+     *
+     * @return string URL of this record.
+     * @throws InvalidArgumentException If the record has not been saved yet.
      */
     public function getUrl(): string
     {
@@ -253,6 +266,8 @@ abstract class Model extends \yii\base\Model
 
     /**
      * Payload sent on create/update: non-null attributes without read only and scope attributes.
+     *
+     * @return array Payload sent on create/update.
      */
     public function getPayload(): array
     {
@@ -264,6 +279,11 @@ abstract class Model extends \yii\base\Model
 
     /**
      * Validates and creates or updates the record. On API errors the message is added to the model errors.
+     *
+     * @param bool $runValidation Whether to run validation before saving.
+     *
+     * @return bool True if the record was successfully saved, false otherwise.
+     * @throws InvalidConfigException|Exception|InvalidArgumentException If the record has not been saved yet.
      */
     public function save(bool $runValidation = true): bool
     {
@@ -327,6 +347,9 @@ abstract class Model extends \yii\base\Model
 
     /**
      * Deletes the record.
+     *
+     * @return bool Whether the record was deleted successfully.
+     * @throws Exception|InvalidConfigException
      */
     public function delete(): bool
     {
@@ -347,6 +370,13 @@ abstract class Model extends \yii\base\Model
         return true;
     }
 
+    /**
+     * Performs actions before the model is deleted.
+     *
+     * Triggers the before-delete event and returns whether the deletion should continue.
+     *
+     * @return bool Whether the deletion is allowed to proceed.
+     */
     public function beforeDelete(): bool
     {
         $event = new ModelEvent();
@@ -355,6 +385,11 @@ abstract class Model extends \yii\base\Model
         return $event->isValid;
     }
 
+    /**
+     * Performs post-deletion processing by triggering the after-delete event.
+     *
+     * @return void
+     */
     public function afterDelete(): void
     {
         $this->trigger(self::EVENT_AFTER_DELETE);

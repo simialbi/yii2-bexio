@@ -33,6 +33,7 @@ class Contact extends Model
     public $salutation_id;
     public $salutation_form;
     public $title_id;
+    public $address;
     public $birthday;
     public $street_name;
     public $house_number;
